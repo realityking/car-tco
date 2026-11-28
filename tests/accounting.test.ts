@@ -56,12 +56,12 @@ describe('validation',()=>{
     events.push({vehicle:'test',type:'odometer',date:'2024-01-02',odometer_km:1400});
     expect(mileage(vehicle,events,null).total).toBe(400);
   });
-  it('still rejects a first-day reading below handover and conflicting event readings',()=>{
+  it('rejects readings below handover or earlier readings, including on the same day',()=>{
     const reading = (date:string, odometer_km:number): Event => ({vehicle:'test',type:'odometer',date,odometer_km});
     for (const events of [
       [reading('2024-01-01',999)],
-      [reading('2024-01-01',1200),reading('2024-01-01',1300)],
-      [reading('2024-01-02',1200),reading('2024-01-02',1300)],
+      [reading('2024-01-01',1300),reading('2024-01-01',1200)],
+      [reading('2024-01-02',1300),reading('2024-01-02',1200)],
       [reading('2024-01-01',1300),reading('2024-01-02',1200)],
     ]) expect(()=>validateDataset(dataset(events))).toThrow('Inconsistent odometer');
   });
@@ -370,5 +370,22 @@ describe('purchase allocation over elapsed ownership',()=>{
     expect(report(d,'test',2025,'accrual','2025-12-31').missingFX).toBe(1);
     d.rates={'2024-01':{GBP:2},'2025-12':{GBP:4}};
     expect(report(d,'test',2025,'accrual','2025-12-31').purchaseInPeriod).toBeCloseTo(30000*365/731);
+  });
+});
+
+
+describe('same-day odometer validation',()=>{
+  const reading = (date:string, odometer_km:number): Event => ({vehicle:'test',type:'odometer',date,odometer_km});
+  it('rejects different same-day readings with the date and both values',()=>{
+    for (const values of [[17060,17442],[17442,17060]]) {
+      expect(()=>validateDataset(dataset(values.map(km=>reading('2024-11-25',km))))).toThrow(`multiple different readings on 2024-11-25: ${values[0]} km and ${values[1]} km`);
+    }
+  });
+  it('preserves identical duplicates and the handover-day exception',()=>{
+    const d = validateDataset(dataset([reading('2024-01-01',1100),reading('2024-01-02',1200),reading('2024-01-02',1200)]));
+    expect(report(d,'test').distance.total).toBe(200);
+  });
+  it('identifies the dates and values for decreasing readings across days',()=>{
+    expect(()=>validateDataset(dataset([reading('2024-11-25',17060),reading('2024-11-26',16900)]))).toThrow('2024-11-26 (16900 km) is below 2024-11-25 (17060 km)');
   });
 });

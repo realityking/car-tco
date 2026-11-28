@@ -75,7 +75,11 @@ export function validateDataset(data: Dataset): Dataset {
     if (soldOn && v.closing_state?.odometer_km != null) readings.push({date:soldOn, km:v.closing_state.odometer_km});
     readings.sort((a,b) => a.date.localeCompare(b.date));
     for (let i=1; i<readings.length; i++) {
-      if (readings[i].km < readings[i-1].km || (readings[i].date === readings[i-1].date && readings[i].km !== readings[i-1].km && readings[i-1] !== initialReading)) throw new Error(`Inconsistent odometer for ${v.id}`);
+      const previous = readings[i-1], current = readings[i];
+      if (current.date === previous.date && current.km !== previous.km && previous !== initialReading) {
+        throw new Error(`Inconsistent odometer for ${v.id}: multiple different readings on ${current.date}: ${previous.km} km and ${current.km} km. Keep one odometer reading for this date or correct the date of the misplaced entry.`);
+      }
+      if (current.km < previous.km) throw new Error(`Inconsistent odometer for ${v.id}: ${current.date} (${current.km} km) is below ${previous.date} (${previous.km} km).`);
     }
     for (const e of events.filter(e => e.vehicle === v.id && (e.type === 'odometer' || e.type === 'non_useful_mileage'))) {
       if (!v.handover || e.date < v.handover || (soldOn && e.date > soldOn)) throw new Error(`Mileage outside ownership: ${v.id} ${e.date}`);
