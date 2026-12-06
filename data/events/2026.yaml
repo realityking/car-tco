@@ -270,7 +270,7 @@ events:
     date: 2026-11-25
     type: expense
     category: charging
-    amount: null
+    amount: 0
     currency: CZK
     energy_kwh: 60
     duration_minutes: 376
@@ -462,6 +462,14 @@ events:
     card_provider: PRE
     charger_provider: PRE
     charging_type: AC
+
+  - vehicle: q6
+    date: 2026-12-05
+    type: expense
+    category: maintenance
+    amount: 5.49
+    currency: EUR
+    note: Scheibenpflaster
 
   - vehicle: q6
     date: 2026-12-30

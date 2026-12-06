@@ -391,14 +391,14 @@ describe('same-day odometer validation',()=>{
 });
 
 describe('Payback credits on expenses',()=>{
-  it('reduces net costs without changing gross cost or billed energy price',()=>{
+  it('reduces net costs and charging price without changing gross cost',()=>{
     const d = dataset([expense({payback_points:123}),{vehicle:'test',type:'odometer',date:'2024-06-01',odometer_km:1100}]);
     const r = report(d,'test');
     expect(r.payback).toBe(1.23);
     expect(r.gross).toBe(30100);
     expect(r.netVehicle).toBe(30098.77);
     expect(r.netPersonal).toBe(30098.77);
-    expect(r.energy.averagePrice).toBe(.5);
+    expect(r.energy.averagePrice).toBeCloseTo((100-1.23)/200);
     expect(r.netOperatingPerUseful).toBeCloseTo(.9877);
     expect(r.ledger.find(l=>l.label==='charging')).toMatchObject({paybackPoints:123,paybackEUR:1.23,allocated:100});
     expect(preliminaryTCO(d,'test',20000)).toBeCloseTo(10098.77);
@@ -447,7 +447,7 @@ describe('operating costs after credits',()=>{
       expect(r.netVehicle).toBe(30115);
       expect(r.netPersonal).toBe(30105);
       expect(r.breakdown.charging).toBe(100);
-      expect(r.energy.averagePrice).toBe(.5);
+      expect(r.energy.averagePrice).toBe(.49);
       expect(preliminaryTCO(d,'test',20000,basis,'2024-06-01')).toBe(10115);
       expect(report({...d,events:[...d.events,sale]},'test',null,basis).realized).toBe(10115);
     }
@@ -458,4 +458,50 @@ describe('operating costs after credits',()=>{
     expect(report(d,'test',2025,'cash').operating).toBe(-30);
     expect(report(d,'test').operatingPerTotal).toBeNull();
   });
+});
+
+describe('AC and DC charging breakdown',()=>{
+  it('splits energy and weights known costs after Payback by energy, including free sessions',()=>{
+    const r=report(dataset([
+      expense({charging_type:'AC',amount:10,energy_kwh:20,payback_points:100}),
+      expense({charging_type:'AC',amount:10,energy_kwh:80}),
+      expense({charging_type:'AC',amount:null,energy_kwh:50}),
+      expense({charging_type:'AC',amount:5,energy_kwh:undefined}),
+      expense({charging_type:'DC',amount:250,currency:'CZK',energy_kwh:10}),
+      expense({charging_type:'DC',amount:0,energy_kwh:10}),
+      expense({amount:3,energy_kwh:10}),
+      expense({charging_type:'DC',currency:'GBP',energy_kwh:100}),
+    ]),'test');
+    expect(r.energy.byType).toEqual([
+      {type:'AC',sessions:4,kwh:150,averagePrice:.19},
+      {type:'DC',sessions:2,kwh:20,averagePrice:.5},
+      {type:'unknown',sessions:1,kwh:10,averagePrice:.3},
+    ]);
+    expect(r.energy.byType.reduce((sum,g)=>sum+g.kwh,0)).toBe(r.energy.kwh);
+  });
+  it('uses session year and returns no price for empty, unpriced or zero-energy groups',()=>{
+    const d=dataset([expense({charging_type:'AC',amount:null,energy_kwh:23.47,occurred_on:'2023-12-31'}),expense({charging_type:'DC',energy_kwh:0,occurred_on:'2023-12-31'})]);
+    for (const basis of ['cash','accrual'] as const) {
+      expect(report(d,'test',2023,basis).energy.byType).toEqual([
+        {type:'AC',sessions:1,kwh:23.47,averagePrice:null},
+        {type:'DC',sessions:1,kwh:0,averagePrice:null},
+        {type:'unknown',sessions:0,kwh:0,averagePrice:null},
+      ]);
+      expect(report(d,'test',2024,basis).energy.byType.every(g=>g.sessions===0 && g.averagePrice===null)).toBe(true);
+    }
+  });
+});
+
+
+it('matches charging Payback credits to priced energy and converts foreign bills before deduction',()=>{
+  const r=report(dataset([
+    expense({charging_type:'DC',amount:250,currency:'CZK',energy_kwh:20,payback_points:200}),
+    expense({charging_type:'DC',amount:null,energy_kwh:30,payback_points:1000}),
+    expense({charging_type:'DC',amount:5,energy_kwh:undefined,payback_points:500}),
+    expense({charging_type:'DC',amount:0,energy_kwh:20,payback_points:100}),
+    expense({charging_type:'AC',amount:1,energy_kwh:10,payback_points:200}),
+  ]),'test');
+  expect(r.energy.byType.find(g=>g.type==='DC')?.averagePrice).toBeCloseTo(7/40);
+  expect(r.energy.byType.find(g=>g.type==='AC')?.averagePrice).toBeCloseTo(-1/10);
+  expect(r.energy.averagePrice).toBeCloseTo(6/50);
 });

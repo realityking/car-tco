@@ -125,7 +125,17 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
   const energy = withEnergy.reduce((s,e) => s+(e.energy_kwh??0),0);
   const pricedEnergy = withEnergy.filter(e => e.amount !== null);
   const pricedKwh = pricedEnergy.reduce((s,e) => s+(e.energy_kwh??0),0);
-  const pricedCost = pricedEnergy.reduce((s,e) => s+(conversions.get(e)?.eur ?? 0),0);
+  const pricedCost = pricedEnergy.reduce((s,e) => s+(conversions.get(e)?.eur ?? 0)-(e.payback_points ?? 0)/100,0);
+  const byType = (['AC','DC','unknown'] as const).map(type => {
+    const sessions = charging.filter(e => (e.charging_type ?? 'unknown') === type);
+    const measured = sessions.filter(e => e.energy_kwh !== undefined);
+    const priced = measured.filter(e => e.amount !== null);
+    return {
+      type, sessions:sessions.length,
+      kwh:measured.reduce((sum,e)=>sum+(e.energy_kwh ?? 0),0),
+      averagePrice:ratio(priced.reduce((sum,e)=>sum+(conversions.get(e)?.eur ?? 0)-(e.payback_points ?? 0)/100,0),priced.reduce((sum,e)=>sum+(e.energy_kwh ?? 0),0)),
+    };
+  });
   const measurements = [...new Set(withEnergy.map(e => e.measurement ?? 'unknown'))];
   const missingEnergy = charging.length-withEnergy.length;
   const opening = v.battery?.usable_capacity_kwh != null && v.initial_state.soc_percent !== null ? v.battery.usable_capacity_kwh*v.initial_state.soc_percent/100 : null;
@@ -133,7 +143,7 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
   const adjusted = year === null && saleEvent && opening !== null && closing !== null && !missingEnergy && !excludedCharging && energy+opening-closing >= 0 ? energy+opening-closing : null;
   return {v,year,basis,asOf,fxIssues,missingFX,hasPurchase:!!purchaseEvent,hasSale:!!saleEvent,soldOn,operating,grossOperating,operatingPayback,acquisition,purchasedOn,purchase,purchaseInPeriod,sale,saleInPeriod,gross,netVehicle,netPersonal,thg,reimbursements,payback,realized,realizedPersonal: realized === null ? null : realized-reimbursements,unknownPrices,breakdown,ledger:ledger.sort((a,b)=>b.date.localeCompare(a.date)),distance,
     operatingPerTotal:ratio(operating,distance.total),operatingPerUseful:ratio(operating,distance.useful),netOperatingPerUseful:ratio(operating-reimbursements,distance.useful),
-    energy:{excludedCharging,kwh:energy,sessions:charging.length,missingEnergy,missingPrices:charging.filter(e=>e.amount===null).length,measurements,averagePrice:ratio(pricedCost,pricedKwh),per100:ratio(energy*100,distance.total),kmPerKwh:distance.total === null ? null : ratio(distance.total,energy),opening,closing,adjusted,adjustedPer100:adjusted===null?null:ratio(adjusted*100,distance.total)}};
+    energy:{byType,excludedCharging,kwh:energy,sessions:charging.length,missingEnergy,missingPrices:charging.filter(e=>e.amount===null).length,measurements,averagePrice:ratio(pricedCost,pricedKwh),per100:ratio(energy*100,distance.total),kmPerKwh:distance.total === null ? null : ratio(distance.total,energy),opening,closing,adjusted,adjustedPer100:adjusted===null?null:ratio(adjusted*100,distance.total)}};
 }
 export function preliminaryTCO(data: Dataset, vehicle: string, resale: number, basis: Basis = 'accrual', asOf = localToday()) {
   if (!Number.isFinite(resale) || resale < 0) throw new Error('Resale value must be nonnegative');
