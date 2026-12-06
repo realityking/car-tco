@@ -431,6 +431,22 @@ events:
     odometer_km: 18358
 
   - vehicle: q6
+    date: 2026-12-05
+    type: expense
+    category: cleaning
+    amount: 4.49
+    currency: EUR
+    note: ARAL Innenraumreiniger
+
+  - vehicle: q6
+    date: 2026-12-05
+    type: expense
+    category: maintenance
+    amount: 14.49
+    currency: EUR
+    note: Wiper fluid, winter
+
+  - vehicle: q6
     date: 2026-12-06
     type: expense
     category: charging
