@@ -25,6 +25,7 @@ export const chargingDetails = {
 };
 const expense = z.object({
   ...base, ...chargingDetails, type: z.literal('expense'), category: z.enum(categories), amount: positive.nullable(), currency,
+  payback_points: z.number().int().nonnegative().optional(),
   purchase_date: date.optional(), coverage: coverage.optional(), occurred_on: date.optional(), energy_kwh: positive.optional(), duration_minutes: positive.optional(),
   measurement: z.enum(['charger', 'battery', 'unknown']).optional(),
   source: z.string().optional(), source_record: z.string().optional(),

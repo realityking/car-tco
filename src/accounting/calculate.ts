@@ -83,15 +83,21 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
   const purchaseInPeriod = purchaseShare ? purchase === null ? null : purchase*purchaseShare : 0;
   const purchasedOn = purchaseEvent?.type === 'expense' ? purchaseEvent.purchase_date ?? purchaseEvent.date : null;
   const breakdown: Record<string,number> = {};
-  let operating=0, acquisition=0, thg=0, reimbursements=0, unknownPrices=0;
-  const ledger: {date:string; label:string; note?:string; session?:{date:string; energy_kwh?:number; duration_minutes?:number; card_provider?:string; charger_provider?:string; charging_type?:'AC'|'DC'}; coverage?:{start:string; end:string}; original:number|null; currency:string; eur:number|null; allocated:number|null; fx:FXConversion|null}[] = [];
+  let grossOperating=0, acquisition=0, thg=0, reimbursements=0, payback=0, operatingPayback=0, unknownPrices=0;
+  const ledger: {date:string; label:string; note?:string; paybackPoints?:number; paybackEUR?:number; session?:{date:string; energy_kwh?:number; duration_minutes?:number; card_provider?:string; charger_provider?:string; charging_type?:'AC'|'DC'}; coverage?:{start:string; end:string}; original:number|null; currency:string; eur:number|null; allocated:number|null; fx:FXConversion|null}[] = [];
   for (const e of events) {
     if (e.type !== 'expense' && e.type !== 'income') continue;
     if (e === purchaseEvent ? !purchaseShare : !inReportingPeriod(e,year,basis)) continue;
     const share = e === purchaseEvent ? purchaseShare : annualShare(e,year,basis,asOf);
     const fx = conversions.get(e) ?? null;
     const eur = fx?.eur ?? null;
-    ledger.push({date:e.date,label:e.category,note:e.note,coverage:e.coverage,original:e.amount,currency:e.currency,eur,fx,session:e.type === 'expense' && e.category === 'charging' ? {date:e.occurred_on ?? e.date,energy_kwh:e.energy_kwh,duration_minutes:e.duration_minutes,card_provider:e.card_provider,charger_provider:e.charger_provider,charging_type:e.charging_type} : undefined,allocated:eur === null ? null : eur*share});
+    const points = e.type === 'expense' ? e.payback_points : undefined;
+    const credit = (points ?? 0)/100*share;
+    if (fx?.status !== 'missing') {
+      payback += credit;
+      if (e.type === 'expense' && e.category !== 'purchase' && !acquisitionCategories.includes(e.category)) operatingPayback += credit;
+    }
+    ledger.push({paybackPoints:points,paybackEUR:fx?.status === 'missing' ? undefined : credit,date:e.date,label:e.category,note:e.note,coverage:e.coverage,original:e.amount,currency:e.currency,eur,fx,session:e.type === 'expense' && e.category === 'charging' ? {date:e.occurred_on ?? e.date,energy_kwh:e.energy_kwh,duration_minutes:e.duration_minutes,card_provider:e.card_provider,charger_provider:e.charger_provider,charging_type:e.charging_type} : undefined,allocated:eur === null ? null : eur*share});
     if (eur === null) { if (e.amount === null) unknownPrices++; continue; }
     const amount = eur*share;
     if (e.type === 'income') { if (e.category === 'thg') thg+=amount; else if (e.category === 'employer_reimbursement') reimbursements+=amount; }
@@ -99,7 +105,7 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
       const category = e.category;
       breakdown[category]=(breakdown[category]??0)+amount;
       if (e.category === 'purchase') continue;
-      if (acquisitionCategories.includes(e.category)) acquisition+=amount; else operating+=amount;
+      if (acquisitionCategories.includes(e.category)) acquisition+=amount; else grossOperating+=amount;
     }
   }
   const saleDate = saleEvent?.date ?? null;
@@ -107,8 +113,9 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
   const missingFX = fxIssues.filter(issue => issue.status === 'missing').length;
   const saleInPeriod = saleDate && (year === null || saleDate.startsWith(`${year}-`)) ? sale : 0;
   const distance = mileage(v,events,year);
-  const gross = operating+acquisition+(purchaseInPeriod??0);
-  const netVehicle = gross-thg;
+  const operating = grossOperating-thg-operatingPayback;
+  const gross = grossOperating+acquisition+(purchaseInPeriod??0);
+  const netVehicle = gross-thg-payback;
   const netPersonal = netVehicle-reimbursements;
   const realized = year === null && saleEvent && purchase !== null && sale !== null && !unknownPrices && !missingFX ? netVehicle-sale : null;
   const chargingInPeriod = events.filter((e): e is Extract<Event,{type:'expense'}> => e.type === 'expense' && e.category === 'charging' && (year === null || (e.occurred_on ?? e.date).startsWith(`${year}-`)));
@@ -124,8 +131,8 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
   const opening = v.battery?.usable_capacity_kwh != null && v.initial_state.soc_percent !== null ? v.battery.usable_capacity_kwh*v.initial_state.soc_percent/100 : null;
   const closing = v.battery?.usable_capacity_kwh != null && v.closing_state?.soc_percent != null ? v.battery.usable_capacity_kwh*v.closing_state.soc_percent/100 : null;
   const adjusted = year === null && saleEvent && opening !== null && closing !== null && !missingEnergy && !excludedCharging && energy+opening-closing >= 0 ? energy+opening-closing : null;
-  return {v,year,basis,asOf,fxIssues,missingFX,hasPurchase:!!purchaseEvent,hasSale:!!saleEvent,soldOn,operating,acquisition,purchasedOn,purchase,purchaseInPeriod,sale,saleInPeriod,gross,netVehicle,netPersonal,thg,reimbursements,realized,realizedPersonal: realized === null ? null : realized-reimbursements,unknownPrices,breakdown,ledger:ledger.sort((a,b)=>b.date.localeCompare(a.date)),distance,
-    operatingPerTotal:ratio(operating,distance.total),operatingPerUseful:ratio(operating,distance.useful),netOperatingPerUseful:ratio(operating-thg-reimbursements,distance.useful),
+  return {v,year,basis,asOf,fxIssues,missingFX,hasPurchase:!!purchaseEvent,hasSale:!!saleEvent,soldOn,operating,grossOperating,operatingPayback,acquisition,purchasedOn,purchase,purchaseInPeriod,sale,saleInPeriod,gross,netVehicle,netPersonal,thg,reimbursements,payback,realized,realizedPersonal: realized === null ? null : realized-reimbursements,unknownPrices,breakdown,ledger:ledger.sort((a,b)=>b.date.localeCompare(a.date)),distance,
+    operatingPerTotal:ratio(operating,distance.total),operatingPerUseful:ratio(operating,distance.useful),netOperatingPerUseful:ratio(operating-reimbursements,distance.useful),
     energy:{excludedCharging,kwh:energy,sessions:charging.length,missingEnergy,missingPrices:charging.filter(e=>e.amount===null).length,measurements,averagePrice:ratio(pricedCost,pricedKwh),per100:ratio(energy*100,distance.total),kmPerKwh:distance.total === null ? null : ratio(distance.total,energy),opening,closing,adjusted,adjustedPer100:adjusted===null?null:ratio(adjusted*100,distance.total)}};
 }
 export function preliminaryTCO(data: Dataset, vehicle: string, resale: number, basis: Basis = 'accrual', asOf = localToday()) {

@@ -376,6 +376,7 @@ events:
     card_provider: ARAL pulse
     charger_provider: ARAL pulse
     charging_type: DC
+    payback_points: 70
 
   - vehicle: q6
     date: 2026-12-03
@@ -412,6 +413,7 @@ events:
     card_provider: ARAL pulse
     charger_provider: ARAL pulse
     charging_type: DC
+    payback_points: 300
 
   - vehicle: q6
     date: 2026-12-05
@@ -424,6 +426,7 @@ events:
     card_provider: ARAL pulse
     charger_provider: ARAL pulse
     charging_type: DC
+    payback_points: 220
 
   - vehicle: q6
     date: 2026-12-05
@@ -436,6 +439,7 @@ events:
     category: cleaning
     amount: 4.49
     currency: EUR
+    payback_points: 54
     note: ARAL Innenraumreiniger
 
   - vehicle: q6
@@ -444,6 +448,7 @@ events:
     category: maintenance
     amount: 14.49
     currency: EUR
+    payback_points: 174
     note: Wiper fluid, winter
 
   - vehicle: q6

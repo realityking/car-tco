@@ -23,7 +23,7 @@ describe('annual allocation',()=>{
 });
 describe('financial separation and TCO',()=>{
   const events:Event[]=[expense(),expense({category:'registration',amount:50,energy_kwh:undefined,measurement:undefined}),{vehicle:'test',type:'income',category:'thg',date:'2024-06-01',amount:30,currency:'EUR'},{vehicle:'test',type:'income',category:'employer_reimbursement',date:'2024-06-01',amount:20,currency:'EUR'}];
-  it('separates operating, acquisition, THG and employer money',()=>{const r=report(dataset(events),'test');expect(r.operating).toBe(100);expect(r.acquisition).toBe(50);expect(r.gross).toBe(30150);expect(r.netVehicle).toBe(30120);expect(r.netPersonal).toBe(30100);expect(r.realized).toBeNull()});
+  it('separates operating, acquisition, THG and employer money',()=>{const r=report(dataset(events),'test');expect(r.grossOperating).toBe(100);expect(r.operating).toBe(70);expect(r.acquisition).toBe(50);expect(r.gross).toBe(30150);expect(r.netVehicle).toBe(30120);expect(r.netPersonal).toBe(30100);expect(r.realized).toBeNull()});
   it('uses purchase payment date in cash reporting',()=>{expect(report(dataset(events),'test',2023).purchaseInPeriod).toBe(0);expect(report(dataset(events),'test',2024,'cash').purchaseInPeriod).toBe(30000)});
   it('only recognizes realized lifetime TCO after sale',()=>{const v={...vehicle,closing_state:{odometer_km:11000,soc_percent:30}};const r=report(dataset([...events,sale],v),'test');expect(r.realized).toBe(10120);expect(r.realizedPersonal).toBe(10100);expect(report(dataset([...events,sale],v),'test',2024).realized).toBeNull()});
   it('keeps hypothetical resale out of actual totals',()=>{const d=dataset(events);expect(preliminaryTCO(d,'test',20000)).toBe(10120);expect(report(d,'test').netVehicle).toBe(30120);expect(()=>preliminaryTCO(d,'test',-1)).toThrow()});
@@ -387,5 +387,75 @@ describe('same-day odometer validation',()=>{
   });
   it('identifies the dates and values for decreasing readings across days',()=>{
     expect(()=>validateDataset(dataset([reading('2024-11-25',17060),reading('2024-11-26',16900)]))).toThrow('2024-11-26 (16900 km) is below 2024-11-25 (17060 km)');
+  });
+});
+
+describe('Payback credits on expenses',()=>{
+  it('reduces net costs without changing gross cost or billed energy price',()=>{
+    const d = dataset([expense({payback_points:123}),{vehicle:'test',type:'odometer',date:'2024-06-01',odometer_km:1100}]);
+    const r = report(d,'test');
+    expect(r.payback).toBe(1.23);
+    expect(r.gross).toBe(30100);
+    expect(r.netVehicle).toBe(30098.77);
+    expect(r.netPersonal).toBe(30098.77);
+    expect(r.energy.averagePrice).toBe(.5);
+    expect(r.netOperatingPerUseful).toBeCloseTo(.9877);
+    expect(r.ledger.find(l=>l.label==='charging')).toMatchObject({paybackPoints:123,paybackEUR:1.23,allocated:100});
+    expect(preliminaryTCO(d,'test',20000)).toBeCloseTo(10098.77);
+    expect(report(dataset([expense({payback_points:123}),sale]),'test').realized).toBeCloseTo(10098.77);
+  });
+  it('values points in EUR and follows coverage allocation',()=>{
+    const d = dataset([expense({amount:250,currency:'CZK',payback_points:200,coverage:{start:'2024-12-31',end:'2025-01-01'}})]);
+    expect(report(d,'test',2024,'accrual','2024-12-31').payback).toBe(1);
+    expect(report(d,'test',2025,'accrual','2025-01-01').payback).toBe(1);
+    expect(report(d,'test',2024,'cash').payback).toBe(2);
+    expect(report(d,'test',2025,'cash').payback).toBe(0);
+    expect(report(d,'test',null,'cash').netVehicle).toBe(30008);
+  });
+  it('keeps pending prices incomplete and excludes credits on missing-FX expenses',()=>{
+    const pending = report(dataset([expense({amount:null,payback_points:100})]),'test');
+    expect(pending.payback).toBe(1);
+    expect(pending.unknownPrices).toBe(1);
+    expect(report(dataset([expense({currency:'GBP',payback_points:100})]),'test').payback).toBe(0);
+  });
+  it('allows only nonnegative whole points on expenses',()=>{
+    expect(eventSchema.safeParse(expense({payback_points:0})).success).toBe(true);
+    for (const payback_points of [-1,1.5,NaN,Infinity,'100',null]) expect(eventSchema.safeParse({...expense(),payback_points}).success).toBe(false);
+    expect(eventSchema.safeParse({...sale,payback_points:100}).success).toBe(false);
+  });
+});
+
+
+describe('operating costs after credits',()=>{
+  it('deducts THG and operating Payback once, keeping acquisition credits and reimbursements separate',()=>{
+    const d = dataset([
+      expense({payback_points:200}),
+      expense({category:'accessories',amount:50,energy_kwh:undefined,measurement:undefined,payback_points:300}),
+      {vehicle:'test',type:'income',category:'thg',date:'2024-06-01',amount:30,currency:'EUR'},
+      {vehicle:'test',type:'income',category:'employer_reimbursement',date:'2024-06-01',amount:10,currency:'EUR'},
+      {vehicle:'test',type:'odometer',date:'2024-06-01',odometer_km:1100},
+      {vehicle:'test',type:'non_useful_mileage',date:'2024-06-01',reason:'service',km:20},
+    ]);
+    for (const basis of ['cash','accrual'] as const) {
+      const r=report(d,'test',null,basis,'2024-06-01');
+      expect(r.grossOperating).toBe(100);
+      expect(r.operating).toBe(68);
+      expect(r.operatingPerTotal).toBe(.68);
+      expect(r.operatingPerUseful).toBe(.85);
+      expect(r.netOperatingPerUseful).toBe(.725);
+      expect(r.gross).toBe(30150);
+      expect(r.netVehicle).toBe(30115);
+      expect(r.netPersonal).toBe(30105);
+      expect(r.breakdown.charging).toBe(100);
+      expect(r.energy.averagePrice).toBe(.5);
+      expect(preliminaryTCO(d,'test',20000,basis,'2024-06-01')).toBe(10115);
+      expect(report({...d,events:[...d.events,sale]},'test',null,basis).realized).toBe(10115);
+    }
+  });
+  it('allows negative operating costs and applies credits only in their reporting period',()=>{
+    const d=dataset([expense({amount:1,payback_points:200}),{vehicle:'test',type:'income',category:'thg',date:'2025-01-01',amount:30,currency:'EUR'}]);
+    expect(report(d,'test',2024,'cash').operating).toBe(-1);
+    expect(report(d,'test',2025,'cash').operating).toBe(-30);
+    expect(report(d,'test').operatingPerTotal).toBeNull();
   });
 });

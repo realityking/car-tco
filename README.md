@@ -101,11 +101,11 @@ Maintain monthly source rates, not converted transaction amounts. Select a consi
 
 The cost breakdown groups accessories, acquisition and registration under **Acquisition & Improvements**, and charging plus subscriptions under **Charging & subscriptions**. Select either group’s name to expand it to see its individual categories and amounts. This presentation grouping does not change accounting or charging-session metrics.
 
-- **Gross recorded expenses** = purchase in period + acquisition fees + operating costs.
-- **Net vehicle expenses** = gross − THG income, before sale.
+- **Gross recorded expenses** = purchase in period + acquisition fees + gross operating expenses.
+- **Net vehicle expenses** = gross − THG income − Payback credit, before sale.
 - **Personal net expenses** = net vehicle expenses − employer reimbursements, before sale.
-- **Realized lifetime TCO** = actual purchase + acquisition + operating − THG − actual sale proceeds. Available only in Lifetime after sale with known purchase/sale prices and no recorded unknown charging prices or missing usable FX rates. A separate figure includes employer reimbursements.
-- Operating cost/km excludes purchase and acquisition. Gross operating costs are divided by total or useful distance; a separate net rate subtracts THG and reimbursements.
+- **Realized lifetime TCO** = actual purchase + acquisition + gross operating expenses − THG − Payback credit − actual sale proceeds. Available only in Lifetime after sale with known purchase/sale prices and no recorded unknown charging prices or missing usable FX rates. A separate figure includes employer reimbursements.
+- Operating costs = gross operating expenses − THG income − Payback credits attached to operating expenses. Both operating cost/km figures use this amount. Purchase and acquisition expenses, and their Payback credits, are excluded from operating costs. The separate personal operating rate additionally subtracts employer reimbursements. Credits are deducted only once in net vehicle/personal totals and TCO; gross expenses and category breakdowns retain the full expense amounts. Operating costs can be negative when credits exceed recorded expenses.
 - The optional resale slider estimates lifetime TCO using recorded-to-date costs and an assumed resale value. It is clearly hypothetical, does not write YAML or change actual totals, and does not forecast future operating costs. It is disabled without a known purchase price or with unknown charging prices or missing usable FX rates.
 
 Totals are always based on recorded entries. The application cannot certify that every receipt, charge or reimbursement has been entered. Zero means no known amount in the selected view; missing prices and readings are explicitly marked. Annual views appear from dated source records and coverage periods, not the machine's current date.
@@ -159,3 +159,10 @@ No Audi API connector or format-specific importer is included: a real export is 
 ## Verification
 
 `npm test` covers FX, leap-year coverage allocation, payment timing, multi-vehicle isolation, mileage boundaries and denominators, free and unknown-price charging, battery inventory, realized versus hypothetical TCO, schema rejection and import reconciliation. `npm run build` includes Astro/TypeScript checks and source-data validation. The project uses Astro's [static output](https://docs.astro.build/en/reference/configuration-reference/) and [bundled TypeScript browser scripts](https://docs.astro.build/en/guides/client-side-scripts/); no UI framework is needed.
+
+
+## Payback points
+
+Add optional `payback_points: 100` directly to an expense for 100 confirmed points (€1 credit). Use a nonnegative whole number; omit the field when no points are recorded. Keep `amount` as the full billed expense. Under the chosen valuation, each point is worth €0.01 regardless of the expense currency. Record confirmed points only; do not count redemption again.
+
+Credits on operating expenses reduce operating costs and both operating cost/km figures. All credits reduce net vehicle/personal costs and TCO once, while gross expenses, category breakdowns and billed charging price/kWh remain unchanged. Credits follow the attached expense’s allocation in cash and accrual views (including coverage and purchase ownership-day allocation). The ledger shows the recorded points and the credit allocated to the selected view. Known points on a pending charge count, but its unknown price still flags financial totals as incomplete. When an expense is excluded for missing FX, its credit is also excluded until conversion is possible. This is effective cashback tracking, not a separate cash receipt or points balance.
