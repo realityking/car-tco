@@ -3,5 +3,6 @@
 # Without any usable rate, affected transactions are excluded with a dashboard error.
 # Example syntax only: "2026-11": { CZK: <actual monthly rate> }
 rates: {
-  "2026-10": { CZK: 24.367 }
+  "2026-10": { CZK: 24.367 },
+  "2026-11": { CZK: 24.392 },
 }
