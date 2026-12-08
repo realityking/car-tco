@@ -505,3 +505,57 @@ it('matches charging Payback credits to priced energy and converts foreign bills
   expect(r.energy.byType.find(g=>g.type==='AC')?.averagePrice).toBeCloseTo(-1/10);
   expect(r.energy.averagePrice).toBeCloseTo(6/50);
 });
+
+describe('charging time fees',()=>{
+  it('retains the invoice split without double-counting fees or changing effective price/kWh',()=>{
+    const e = expense({amount:170,currency:'CZK',energy_kwh:20,time_fee:20,billable_minutes:10.5});
+    const r = report(validateDataset(dataset([e])),'test');
+    expect(r.operating).toBeCloseTo(6.8);
+    expect(r.energy.averagePrice).toBeCloseTo(6.8/20);
+    expect(r.ledger.find(l=>l.label==='charging')).toMatchObject({original:170,currency:'CZK',session:{time_fee:20,billable_minutes:10.5}});
+  });
+  it('accepts independent, zero, fractional and pending details',()=>{
+    for (const fields of [{time_fee:0},{billable_minutes:0},{time_fee:1.25},{billable_minutes:10.5},{amount:null,time_fee:20},{amount:100,time_fee:100},{duration_minutes:5,billable_minutes:10}]) {
+      expect(eventSchema.safeParse(expense(fields)).success).toBe(true);
+    }
+  });
+  it('rejects invalid details, fees above the total and details on other expenses',()=>{
+    for (const field of ['time_fee','billable_minutes']) {
+      for (const value of [-1,Infinity,NaN,null,'10']) {
+        expect(eventSchema.safeParse({...expense(),[field]:value}).success).toBe(false);
+      }
+      expect(eventSchema.safeParse({...expense({category:'insurance',energy_kwh:undefined,measurement:undefined}),[field]:0}).success).toBe(false);
+    }
+    expect(eventSchema.safeParse(expense({amount:10,time_fee:11})).success).toBe(false);
+    expect(eventSchema.safeParse(expense({amount:0,time_fee:1})).success).toBe(false);
+  });
+  it('preserves billed minutes through pending session imports',()=>{
+    expect(missingCostEvent({vehicle:'test',source:'export',source_record:'billed-time',date:'2024-06-01',energy_kwh:20,measurement:'charger',billable_minutes:10.5})).toMatchObject({amount:null,billable_minutes:10.5});
+  });
+});
+
+describe('subscriptions in the charging average',()=>{
+  const subscription = (fields:Partial<Extract<Event,{type:'expense'}>>={}) => expense({category:'subscriptions',amount:20,energy_kwh:undefined,measurement:undefined,...fields});
+  it('includes converted subscription costs after cashback once, without adding sessions or changing type averages',()=>{
+    const r=report(dataset([expense({amount:100,energy_kwh:200,charging_type:'AC',payback_points:100}),subscription({amount:250,currency:'CZK',payback_points:200})]),'test');
+    expect(r.energy.averagePrice).toBeCloseTo((99+10-2)/200);
+    expect(r.energy.byType.find(g=>g.type==='AC')?.averagePrice).toBeCloseTo(99/200);
+    expect(r.energy.sessions).toBe(1);
+    expect(r.energy.kwh).toBe(200);
+    expect(r.operating).toBe(107);
+  });
+  it('allocates subscriptions by coverage in accrual and payment in cash',()=>{
+    const d=dataset([expense({date:'2025-01-01'}),subscription({coverage:{start:'2024-12-31',end:'2025-01-01'}})]);
+    expect(report(d,'test',2025,'accrual','2025-01-02').energy.averagePrice).toBeCloseTo(110/200);
+    expect(report(d,'test',2025,'cash','2025-01-02').energy.averagePrice).toBeCloseTo(100/200);
+    expect(report(d,'test',null,'accrual','2024-12-31').energy.averagePrice).toBeCloseTo(110/200);
+  });
+  it('uses matched priced energy and excludes subscriptions with missing FX',()=>{
+    const d=dataset([expense(),expense({amount:null,energy_kwh:50}),subscription(),subscription({currency:'USD'})]);
+    const r=report(d,'test');
+    expect(r.energy.averagePrice).toBeCloseTo(120/200);
+    expect(r.missingFX).toBe(1);
+    expect(report(dataset([subscription()]),'test').energy.averagePrice).toBeNull();
+    expect(report(dataset([subscription(),expense({amount:null})]),'test').energy.averagePrice).toBeNull();
+  });
+});

@@ -142,9 +142,9 @@ events:
     date: 2026-11-16
     type: expense
     category: charging
-    amount: null
+    amount: 96.56
     currency: CZK
-    energy_kwh: 13.79
+    energy_kwh: 13.793
     duration_minutes: 75
     card_provider: PRE
     charger_provider: PRE
@@ -159,10 +159,12 @@ events:
     date: 2026-11-17
     type: expense
     category: charging
-    amount: null
+    amount: 323.98
     currency: CZK
-    energy_kwh: 45.54
-    duration_minutes: 249
+    time_fee: 5
+    billable_minutes: 10
+    energy_kwh: 45.535
+    duration_minutes: 250
     card_provider: PRE
     charger_provider: PRE
     charging_type: AC
@@ -186,10 +188,10 @@ events:
     date: 2026-11-20
     type: expense
     category: charging
-    amount: null
+    amount: 180.37
     currency: CZK
-    energy_kwh: 25.75
-    duration_minutes: 140
+    energy_kwh: 25.746
+    duration_minutes: 141
     card_provider: PRE
     charger_provider: PRE
     charging_type: AC
@@ -203,10 +205,12 @@ events:
     date: 2026-11-21
     type: expense
     category: charging
-    amount: null
+    amount: 351.88
     currency: CZK
-    energy_kwh: 48.39
-    duration_minutes: 265
+    time_fee: 13
+    billable_minutes: 26
+    energy_kwh: 48.386
+    duration_minutes: 266
     card_provider: PRE
     charger_provider: PRE
     charging_type: AC
@@ -225,10 +229,10 @@ events:
     date: 2026-11-23
     type: expense
     category: charging
-    amount: null
+    amount: 89.90
     currency: CZK
-    energy_kwh: 12.83
-    duration_minutes: 71
+    energy_kwh: 12.833
+    duration_minutes: 72
     card_provider: PRE
     charger_provider: PRE
     charging_type: AC
@@ -247,10 +251,12 @@ events:
     date: 2026-11-23
     type: expense
     category: charging
-    amount: null
+    amount: 1368.15
     currency: CZK
-    energy_kwh: 53
-    duration_minutes: 23
+    energy_kwh: 52.615
+    duration_minutes: 24
+    card_provider: PRE
+    charger_provider: CEZ
     charging_type: DC
 
   - vehicle: q6
@@ -303,16 +309,16 @@ events:
     category: accessories
     amount: 11.71
     currency: EUR
-    note: "Theme - Midnight wave"
+    note: "Audi Theme - Midnight wave"
 
   - vehicle: q6
     date: 2026-11-30
     type: expense
     category: charging
-    amount: null
+    amount: 157.23
     currency: CZK
-    energy_kwh: 22.44
-    duration_minutes: 122
+    energy_kwh: 22.442
+    duration_minutes: 123
     card_provider: PRE
     charger_provider: PRE
     charging_type: AC
@@ -321,10 +327,10 @@ events:
     date: 2026-11-30
     type: expense
     category: charging
-    amount: null
+    amount: 230.41
     currency: CZK
-    energy_kwh: 32.89
-    duration_minutes: 179
+    energy_kwh: 32.887
+    duration_minutes: 180
     card_provider: PRE
     charger_provider: PRE
     charging_type: AC
@@ -389,7 +395,7 @@ events:
     category: repairs
     amount: 150
     currency: EUR
-    note: Windshield replacement
+    note: Windshield replacement. Insurance paid 1597,27€.
 
   - vehicle: q6
     date: 2026-12-05
@@ -472,9 +478,12 @@ events:
     note: Scheibenpflaster
 
   - vehicle: q6
-    date: 2026-12-30
+    date: 2026-12-07
     type: expense
     category: subscriptions
     amount: 300
     currency: CZK
     note: "PRE monthly"
+    coverage:
+      start: 2026-11-01
+      end: 2026-11-30
