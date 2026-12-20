@@ -291,6 +291,8 @@ events:
     currency: CZK
     energy_kwh: 54
     duration_minutes: 26
+    card_provider: Tesla
+    charger_provider: Tesla
     charging_type: DC
 
   - vehicle: q6
@@ -476,14 +478,129 @@ events:
     amount: 5.49
     currency: EUR
     note: Scheibenpflaster
+    payback_points: 2
 
   - vehicle: q6
     date: 2026-12-07
     type: expense
-    category: subscriptions
+    category: charging_subscriptions
+    card_provider: PRE
     amount: 300
     currency: CZK
-    note: "PRE monthly"
     coverage:
       start: 2026-11-01
       end: 2026-11-30
+
+  - vehicle: q6
+    date: 2026-12-12
+    type: expense
+    category: charging
+    amount: null
+    currency: CZK
+    energy_kwh: 28.67
+    duration_minutes: 156
+    card_provider: PRE
+    charger_provider: PRE
+    charging_type: AC
+
+  - vehicle: q6
+    date: 2026-12-12
+    type: odometer
+    odometer_km: 18509
+
+  - vehicle: q6
+    date: 2026-12-14
+    type: expense
+    category: charging
+    amount: null
+    currency: CZK
+    energy_kwh: 24.59
+    duration_minutes: 134
+    card_provider: PRE
+    charger_provider: PRE
+    charging_type: AC
+
+  - vehicle: q6
+    date: 2026-12-15
+    type: expense
+    category: charging
+    amount: null
+    currency: CZK
+    energy_kwh: 37.55
+    duration_minutes: 222
+    card_provider: PRE
+    charger_provider: PRE
+    charging_type: AC
+
+  - vehicle: q6
+    date: 2026-12-15
+    type: odometer
+    odometer_km: 18603
+
+  - vehicle: q6
+    date: 2026-12-16
+    type: odometer
+    odometer_km: 18603
+
+  - vehicle: q6
+    date: 2026-12-18
+    type: odometer
+    odometer_km: 18834
+
+  - vehicle: q6
+    date: 2026-12-19
+    type: expense
+    category: charging
+    amount: null
+    currency: CZK
+    energy_kwh: 36.27
+    duration_minutes: 18
+    card_provider: PRE
+    charger_provider: PRE
+    charging_type: DC
+
+  - vehicle: q6
+    date: 2026-12-19
+    type: expense
+    category: charging
+    amount: null
+    currency: CZK
+    energy_kwh: 25.01
+    duration_minutes: 135
+    card_provider: PRE
+    charger_provider: PRE
+    charging_type: AC
+
+  - vehicle: q6
+    date: 2026-12-19
+    type: odometer
+    odometer_km: 19009
+
+  - vehicle: q6
+    date: 2026-12-20
+    type: expense
+    category: charging
+    amount: null
+    currency: CZK
+    energy_kwh: 33.23
+    duration_minutes: 184
+    card_provider: PRE
+    charger_provider: PRE
+    charging_type: AC
+
+  - vehicle: q6
+    date: 2026-12-20
+    type: expense
+    category: charging
+    amount: 340.10
+    currency: CZK
+    energy_kwh: 21.256
+    duration_minutes: 184
+    card_provider: Audi
+    charger_provider: CEZ
+    charging_type: DC
+
+  - vehicle: q6
+    date: 2026-12-20
+    type: odometer
+    odometer_km: 19399
