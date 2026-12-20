@@ -84,7 +84,8 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
   const purchasedOn = purchaseEvent?.type === 'expense' ? purchaseEvent.purchase_date ?? purchaseEvent.date : null;
   const breakdown: Record<string,number> = {};
   let grossOperating=0, acquisition=0, thg=0, reimbursements=0, payback=0, operatingPayback=0, unknownPrices=0, chargingSubscriptions=0;
-  const ledger: {date:string; label:string; note?:string; paybackPoints?:number; paybackEUR?:number; session?:{time_fee?:number; billable_minutes?:number; date:string; energy_kwh?:number; duration_minutes?:number; card_provider?:string; charger_provider?:string; charging_type?:'AC'|'DC'}; coverage?:{start:string; end:string}; original:number|null; currency:string; eur:number|null; allocated:number|null; fx:FXConversion|null}[] = [];
+  const subscriptionByCard = new Map<string,number>();
+  const ledger: {cardProvider?:string; date:string; label:string; note?:string; paybackPoints?:number; paybackEUR?:number; session?:{time_fee?:number; billable_minutes?:number; date:string; energy_kwh?:number; duration_minutes?:number; card_provider?:string; charger_provider?:string; charging_type?:'AC'|'DC'}; coverage?:{start:string; end:string}; original:number|null; currency:string; eur:number|null; allocated:number|null; fx:FXConversion|null}[] = [];
   for (const e of events) {
     if (e.type !== 'expense' && e.type !== 'income') continue;
     if (e === purchaseEvent ? !purchaseShare : !inReportingPeriod(e,year,basis)) continue;
@@ -97,10 +98,13 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
       payback += credit;
       if (e.type === 'expense' && e.category !== 'purchase' && !acquisitionCategories.includes(e.category)) operatingPayback += credit;
     }
-    ledger.push({paybackPoints:points,paybackEUR:fx?.status === 'missing' ? undefined : credit,date:e.date,label:e.category,note:e.note,coverage:e.coverage,original:e.amount,currency:e.currency,eur,fx,session:e.type === 'expense' && e.category === 'charging' ? {time_fee:e.time_fee,billable_minutes:e.billable_minutes,date:e.occurred_on ?? e.date,energy_kwh:e.energy_kwh,duration_minutes:e.duration_minutes,card_provider:e.card_provider,charger_provider:e.charger_provider,charging_type:e.charging_type} : undefined,allocated:eur === null ? null : eur*share});
+    ledger.push({cardProvider:e.type === 'expense' && e.category === 'charging_subscriptions' ? e.card_provider : undefined,paybackPoints:points,paybackEUR:fx?.status === 'missing' ? undefined : credit,date:e.date,label:e.category,note:e.note,coverage:e.coverage,original:e.amount,currency:e.currency,eur,fx,session:e.type === 'expense' && e.category === 'charging' ? {time_fee:e.time_fee,billable_minutes:e.billable_minutes,date:e.occurred_on ?? e.date,energy_kwh:e.energy_kwh,duration_minutes:e.duration_minutes,card_provider:e.card_provider,charger_provider:e.charger_provider,charging_type:e.charging_type} : undefined,allocated:eur === null ? null : eur*share});
     if (eur === null) { if (e.amount === null) unknownPrices++; continue; }
     const amount = eur*share;
-    if (e.type === 'expense' && e.category === 'subscriptions') chargingSubscriptions += amount-credit;
+    if (e.type === 'expense' && e.category === 'charging_subscriptions') {
+      chargingSubscriptions += amount-credit;
+      if (e.card_provider) subscriptionByCard.set(e.card_provider,(subscriptionByCard.get(e.card_provider) ?? 0)+amount-credit);
+    }
     if (e.type === 'income') { if (e.category === 'thg') thg+=amount; else if (e.category === 'employer_reimbursement') reimbursements+=amount; }
     else {
       const category = e.category;
@@ -127,16 +131,37 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
   const pricedEnergy = withEnergy.filter(e => e.amount !== null);
   const pricedKwh = pricedEnergy.reduce((s,e) => s+(e.energy_kwh??0),0);
   const pricedCost = pricedEnergy.reduce((s,e) => s+(conversions.get(e)?.eur ?? 0)-(e.payback_points ?? 0)/100,0);
-  const byType = (['AC','DC','unknown'] as const).map(type => {
-    const sessions = charging.filter(e => (e.charging_type ?? 'unknown') === type);
+  const summarizeTypes = (charges: typeof charging, subscriptionCost = 0) => (['AC','DC','unknown'] as const).map(type => {
+    const sessions = charges.filter(e => (e.charging_type ?? 'unknown') === type);
     const measured = sessions.filter(e => e.energy_kwh !== undefined);
     const priced = measured.filter(e => e.amount !== null);
+    const matchedKwh = charges.filter(e=>e.amount !== null).reduce((sum,e)=>sum+(e.energy_kwh ?? 0),0);
+    const typeKwh = priced.reduce((sum,e)=>sum+(e.energy_kwh ?? 0),0);
+    const subscriptionShare = matchedKwh > 0 ? subscriptionCost*typeKwh/matchedKwh : 0;
     return {
       type, sessions:sessions.length,
       kwh:measured.reduce((sum,e)=>sum+(e.energy_kwh ?? 0),0),
-      averagePrice:ratio(priced.reduce((sum,e)=>sum+(conversions.get(e)?.eur ?? 0)-(e.payback_points ?? 0)/100,0),priced.reduce((sum,e)=>sum+(e.energy_kwh ?? 0),0)),
+      averagePrice:ratio(priced.reduce((sum,e)=>sum+(conversions.get(e)?.eur ?? 0)-(e.payback_points ?? 0)/100,subscriptionShare),priced.reduce((sum,e)=>sum+(e.energy_kwh ?? 0),0)),
     };
   });
+  const byType = summarizeTypes(charging);
+  // Prefer the billing card/app; direct payments fall back to the charger operator.
+  const providerGroups = new Map<string, {provider:string; kind:'card'|'operator'|'unknown'; sessions:typeof charging}>();
+  for (const session of charging) {
+    const kind = session.card_provider ? 'card' : session.charger_provider ? 'operator' : 'unknown';
+    const provider = session.card_provider ?? session.charger_provider ?? 'Unspecified provider';
+    const key = JSON.stringify([kind,provider]);
+    const group = providerGroups.get(key) ?? {provider,kind,sessions:[]};
+    group.sessions.push(session);
+    providerGroups.set(key,group);
+  }
+  for (const provider of subscriptionByCard.keys()) {
+    const key = JSON.stringify(['card',provider]);
+    if (!providerGroups.has(key)) providerGroups.set(key,{provider,kind:'card',sessions:[]});
+  }
+  const byProvider = [...providerGroups.values()]
+    .sort((a,b)=>a.provider.localeCompare(b.provider) || a.kind.localeCompare(b.kind))
+    .map(group=>({provider:group.provider,kind:group.kind,subscriptionCost:group.kind==='card' ? subscriptionByCard.get(group.provider) ?? 0 : 0,byType:summarizeTypes(group.sessions,group.kind==='card' ? subscriptionByCard.get(group.provider) ?? 0 : 0)}));
   const measurements = [...new Set(withEnergy.map(e => e.measurement ?? 'unknown'))];
   const missingEnergy = charging.length-withEnergy.length;
   const opening = v.battery?.usable_capacity_kwh != null && v.initial_state.soc_percent !== null ? v.battery.usable_capacity_kwh*v.initial_state.soc_percent/100 : null;
@@ -144,7 +169,7 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
   const adjusted = year === null && saleEvent && opening !== null && closing !== null && !missingEnergy && !excludedCharging && energy+opening-closing >= 0 ? energy+opening-closing : null;
   return {v,year,basis,asOf,fxIssues,missingFX,hasPurchase:!!purchaseEvent,hasSale:!!saleEvent,soldOn,operating,grossOperating,operatingPayback,acquisition,purchasedOn,purchase,purchaseInPeriod,sale,saleInPeriod,gross,netVehicle,netPersonal,thg,reimbursements,payback,realized,realizedPersonal: realized === null ? null : realized-reimbursements,unknownPrices,breakdown,ledger:ledger.sort((a,b)=>b.date.localeCompare(a.date)),distance,
     operatingPerTotal:ratio(operating,distance.total),operatingPerUseful:ratio(operating,distance.useful),netOperatingPerUseful:ratio(operating-reimbursements,distance.useful),
-    energy:{byType,excludedCharging,kwh:energy,sessions:charging.length,missingEnergy,missingPrices:charging.filter(e=>e.amount===null).length,measurements,averagePrice:ratio(pricedCost+chargingSubscriptions,pricedKwh),per100:ratio(energy*100,distance.total),kmPerKwh:distance.total === null ? null : ratio(distance.total,energy),opening,closing,adjusted,adjustedPer100:adjusted===null?null:ratio(adjusted*100,distance.total)}};
+    energy:{byProvider,byType,excludedCharging,kwh:energy,sessions:charging.length,missingEnergy,missingPrices:charging.filter(e=>e.amount===null).length,measurements,averagePrice:ratio(pricedCost+chargingSubscriptions,pricedKwh),per100:ratio(energy*100,distance.total),kmPerKwh:distance.total === null ? null : ratio(distance.total,energy),opening,closing,adjusted,adjustedPer100:adjusted===null?null:ratio(adjusted*100,distance.total)}};
 }
 export function preliminaryTCO(data: Dataset, vehicle: string, resale: number, basis: Basis = 'accrual', asOf = localToday()) {
   if (!Number.isFinite(resale) || resale < 0) throw new Error('Resale value must be nonnegative');

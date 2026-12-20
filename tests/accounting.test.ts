@@ -535,7 +535,7 @@ describe('charging time fees',()=>{
 });
 
 describe('subscriptions in the charging average',()=>{
-  const subscription = (fields:Partial<Extract<Event,{type:'expense'}>>={}) => expense({category:'subscriptions',amount:20,energy_kwh:undefined,measurement:undefined,...fields});
+  const subscription = (fields:Partial<Extract<Event,{type:'expense'}>>={}) => expense({category:'charging_subscriptions',amount:20,energy_kwh:undefined,measurement:undefined,...fields});
   it('includes converted subscription costs after cashback once, without adding sessions or changing type averages',()=>{
     const r=report(dataset([expense({amount:100,energy_kwh:200,charging_type:'AC',payback_points:100}),subscription({amount:250,currency:'CZK',payback_points:200})]),'test');
     expect(r.energy.averagePrice).toBeCloseTo((99+10-2)/200);
@@ -557,5 +557,79 @@ describe('subscriptions in the charging average',()=>{
     expect(r.missingFX).toBe(1);
     expect(report(dataset([subscription()]),'test').energy.averagePrice).toBeNull();
     expect(report(dataset([subscription(),expense({amount:null})]),'test').energy.averagePrice).toBeNull();
+  });
+});
+
+describe('charging prices by card or vendor',()=>{
+  it('weights costs after cashback by kWh and prefers the billing card over the operator',()=>{
+    const r=report(dataset([
+      expense({card_provider:'Card',charger_provider:'Operator A',charging_type:'AC',amount:250,currency:'CZK',energy_kwh:20,payback_points:100,time_fee:20}),
+      expense({card_provider:'Card',charger_provider:'Operator B',charging_type:'AC',amount:30,energy_kwh:100}),
+      expense({card_provider:'Card',charging_type:'DC',amount:20,energy_kwh:40}),
+      expense({charger_provider:'Card',charging_type:'AC',amount:5,energy_kwh:10}),
+      expense({category:'subscriptions',amount:50,energy_kwh:undefined,measurement:undefined}),
+    ]),'test');
+    expect(r.energy.byProvider).toHaveLength(2);
+    const card=r.energy.byProvider.find(p=>p.kind==='card')!;
+    expect(card.provider).toBe('Card');
+    expect(card.byType[0]).toMatchObject({sessions:2,kwh:120,averagePrice:39/120});
+    expect(card.byType[1].averagePrice).toBe(.5);
+    expect(r.energy.byProvider.find(p=>p.kind==='operator')?.byType[0].averagePrice).toBe(.5);
+  });
+  it('handles unknown details, pending and free sessions, missing FX and period/vehicle isolation',()=>{
+    const d=dataset([
+      expense({amount:null,energy_kwh:50}),
+      expense({amount:0,energy_kwh:10}),
+      expense({amount:10,energy_kwh:undefined}),
+      expense({card_provider:'No FX',currency:'USD'}),
+      expense({card_provider:'Other year',occurred_on:'2023-12-31'}),
+      expense({card_provider:'Other vehicle',vehicle:'second'}),
+    ]);
+    const r=report(d,'test',2024);
+    expect(r.energy.byProvider).toHaveLength(1);
+    expect(r.energy.byProvider[0]).toMatchObject({provider:'Unspecified provider',kind:'unknown'});
+    expect(r.energy.byProvider[0].byType).toEqual([
+      {type:'AC',sessions:0,kwh:0,averagePrice:null},
+      {type:'DC',sessions:0,kwh:0,averagePrice:null},
+      {type:'unknown',sessions:3,kwh:60,averagePrice:0},
+    ]);
+    expect(report(dataset([]),'test').energy.byProvider).toEqual([]);
+  });
+});
+
+describe('linked charging subscriptions and other plans',()=>{
+  const sub = (fields:Partial<Extract<Event,{type:'expense'}>>={}) => expense({category:'charging_subscriptions',card_provider:'Card',amount:30,energy_kwh:undefined,measurement:undefined,...fields});
+  it('allocates linked fees after cashback by priced energy only and keeps other plans out',()=>{
+    const d=validateDataset(dataset([
+      expense({card_provider:'Card',charging_type:'AC',amount:10,energy_kwh:20}),
+      expense({card_provider:'Card',charging_type:'DC',amount:40,energy_kwh:80}),
+      expense({card_provider:'Card',charging_type:'DC',amount:null,energy_kwh:100}),
+      expense({charger_provider:'Card',charging_type:'AC',amount:5,energy_kwh:10}),
+      sub({payback_points:1000}),sub({category:'subscriptions',card_provider:undefined,amount:500}),
+    ]));
+    const r=report(d,'test');
+    const card=r.energy.byProvider.find(p=>p.kind==='card')!;
+    expect(card.subscriptionCost).toBe(20);
+    expect(card.byType[0].averagePrice).toBeCloseTo(.7);
+    expect(card.byType[1].averagePrice).toBeCloseTo(.7);
+    expect(r.energy.byProvider.find(p=>p.kind==='operator')?.byType[0].averagePrice).toBe(.5);
+    expect(r.energy.averagePrice).toBeCloseTo(75/110);
+    expect(r.breakdown.subscriptions).toBe(500);
+    expect(r.ledger.find(l=>l.label==='charging_subscriptions')?.cardProvider).toBe('Card');
+  });
+  it('uses allocated FX-converted fees, includes unused cards and ignores missing FX',()=>{
+    const d=dataset([expense({card_provider:'Card',charging_type:'AC',amount:10,energy_kwh:20}),sub({amount:1000,currency:'CZK',coverage:{start:'2024-12-31',end:'2025-01-01'}}),sub({card_provider:'Unused'}),sub({card_provider:'Missing FX',currency:'USD'})]);
+    const r=report(d,'test',2024,'accrual','2025-01-02');
+    expect(r.energy.byProvider.find(p=>p.provider==='Card')?.byType[0].averagePrice).toBe(1.5);
+    expect(r.energy.byProvider.find(p=>p.provider==='Unused')).toMatchObject({subscriptionCost:30});
+    expect(r.energy.byProvider.find(p=>p.provider==='Unused')?.byType.every(g=>g.averagePrice===null)).toBe(true);
+    expect(r.energy.byProvider.some(p=>p.provider==='Missing FX')).toBe(false);
+    expect(report(d,'test',2024,'cash','2025-01-02').energy.byProvider.find(p=>p.provider==='Card')?.subscriptionCost).toBe(40);
+  });
+  it('allows card links only on charging and charging subscriptions, without session fields on fees',()=>{
+    expect(eventSchema.safeParse(sub()).success).toBe(true);
+    expect(eventSchema.safeParse(sub({category:'subscriptions'})).success).toBe(false);
+    expect(eventSchema.safeParse(sub({energy_kwh:20})).success).toBe(false);
+    expect(eventSchema.safeParse(sub({amount:null})).success).toBe(false);
   });
 });

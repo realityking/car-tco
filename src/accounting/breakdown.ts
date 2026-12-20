@@ -7,7 +7,7 @@ export function groupBreakdown(breakdown: Record<string,number>): BreakdownGroup
   const groups = new Map<string,BreakdownGroup>();
   for (const [category,amount] of Object.entries(breakdown)) {
     const group = acquisitionCategories.includes(category) ? 'acquisition_costs'
-      : ['charging','subscriptions'].includes(category) ? 'charging_and_subscriptions' : category;
+      : ['charging','charging_subscriptions'].includes(category) ? 'charging_and_subscriptions' : category;
     const label = group === 'acquisition_costs' ? 'Acquisition & Improvements'
       : group === 'charging_and_subscriptions' ? 'Charging & subscriptions'
       : category.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());

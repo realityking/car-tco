@@ -83,7 +83,7 @@ For expenses use `type: expense`, a fixed `category`, `amount`, `currency`, and 
 | --- | --- |
 | Purchase | `purchase` |
 | Acquisition & Improvements | `registration`, `acquisition`, `accessories` |
-| Operating | `charging`, `fuel`, `insurance`, `vehicle_tax`, `maintenance`, `repairs`, `inspection`, `tyres`, `parking`, `tolls`, `cleaning`, `subscriptions` |
+| Operating | `charging`, `fuel`, `insurance`, `vehicle_tax`, `maintenance`, `repairs`, `inspection`, `tyres`, `parking`, `tolls`, `cleaning`, `charging_subscriptions`, `subscriptions` |
 
 `acquisition` covers incidental costs of acquiring the vehicle, such as collection travel or purchase-related fees; the vehicle price itself belongs in `purchase`. Accessories remain a separate category in the breakdown and count toward acquisition costs and TCO, even when bought after handover. Acquisition & Improvements are excluded from operating costs/km. `registration` means initial acquisition registration costs. Put recurring vehicle tax in `vehicle_tax`. Gross amounts should include taxes you actually paid. The MVP does not model refundable deposits, financing principal/interest, refunds or partial purchase payments; do not force those into unrelated categories.
 
@@ -99,7 +99,7 @@ Maintain monthly source rates, not converted transaction amounts. Select a consi
 
 ## Reports and definitions
 
-The cost breakdown groups accessories, acquisition and registration under **Acquisition & Improvements**, and charging plus subscriptions under **Charging & subscriptions**. Select either group’s name to expand it to see its individual categories and amounts. This presentation grouping does not change accounting or charging-session metrics.
+The cost breakdown groups accessories, acquisition and registration under **Acquisition & Improvements**, and charging plus charging subscriptions under **Charging & subscriptions**. Select either group’s name to expand it to see its individual categories and amounts. This presentation grouping does not change accounting or charging-session metrics.
 
 - **Gross recorded expenses** = purchase in period + acquisition fees + gross operating expenses.
 - **Net vehicle expenses** = gross − THG income − Payback credit, before sale.
@@ -118,9 +118,24 @@ Total km = closing − opening odometer. Useful km = total − non-useful km. Li
 
 ## Charging and energy
 
-Use `category: subscriptions` for charging-card membership or monthly tariff fees. These count toward operating costs and TCO, but are not charging sessions, require no kWh, and are included in the overall average price/kWh after cashback. Subscription costs and their cashback follow the selected cash/accrual period, coverage allocation and payment-month FX conversion; missing-FX subscriptions remain excluded with the usual warning. AC/DC session averages exclude subscriptions. Use `category: charging` for actual charging sessions. Add a coverage period to subscription fees when its dates are known.
+Use `category: charging_subscriptions` for charging-card membership or monthly tariff fees. These count toward operating costs and TCO, but are not charging sessions, require no kWh, and are included in the overall average price/kWh after cashback. Subscription costs and their cashback follow the selected cash/accrual period, coverage allocation and payment-month FX conversion; missing-FX subscriptions remain excluded with the usual warning. AC/DC session averages exclude subscriptions. Use `category: charging` for actual charging sessions. Add a coverage period to subscription fees when its dates are known.
 
 Charging expenses optionally include `energy_kwh`, `duration_minutes` (nonnegative minutes; fractions allowed), `measurement: charger | battery | unknown`, and `occurred_on` (session date). Financial allocation uses payment/coverage; energy aggregation uses session date, falling back to payment date. Record free charging with `amount: 0`. `amount: null` is permitted only for charging and means **unknown price**, never free. Such entries contribute known energy but are flagged as missing financial costs.
+
+Link a charging subscription with `card_provider`, using exactly the same name as its charging sessions. Use `category: subscriptions` for other plans, such as a maintenance subscription; these count toward operating costs and TCO and appear separately in the breakdown. Existing charging membership records using `subscriptions` must be changed to `charging_subscriptions` (the recorded PRE monthly fee has been migrated).
+
+```yaml
+- vehicle: example-car
+  date: 2026-12-07
+  type: expense
+  category: charging_subscriptions
+  card_provider: PRE
+  amount: 300
+  currency: CZK
+  coverage:
+    start: 2026-11-01
+    end: 2026-11-30
+```
 
 ### Record now, complete after the monthly bill
 
@@ -157,7 +172,9 @@ For example, an illustrative invoice with 150 CZK of electricity and 20 CZK for 
 
 The ledger shows the time fee in the original currency and the billable minutes. TCO and effective price/kWh still use the full `amount`, so the fee counts exactly once. These optional details do not change existing calculations.
 
-When the bill arrives, update each existing entry's `amount` with that session's actual cost and `date` with the payment date. Preserve `occurred_on`, kWh and duration. If payment falls in another year, move the entry to that year's file. Do not add the full invoice again as another charging expense, which would double-count costs and sessions. Record any separate membership fee as `subscriptions`. Until costs are filled in, energy still counts, average price/kWh uses only priced sessions, and financial totals are flagged as incomplete. If the bill provides only a combined amount, keep the session costs pending until you can reconcile them; do not invent per-session prices.
+When the bill arrives, update each existing entry's `amount` with that session's actual cost and `date` with the payment date. Preserve `occurred_on`, kWh and duration. If payment falls in another year, move the entry to that year's file. Do not add the full invoice again as another charging expense, which would double-count costs and sessions. Record any separate charging membership fee as `charging_subscriptions`. Until costs are filled in, energy still counts, average price/kWh uses only priced sessions, and financial totals are flagged as incomplete. If the bill provides only a combined amount, keep the session costs pending until you can reconcile them; do not invent per-session prices.
+
+The **Price by charging card or vendor** tile compares weighted session prices after cashback by `card_provider`, falling back to `charger_provider` for direct payments. Card/app and direct-operator rows stay separate even when their names match. Each row splits AC and DC, with an unspecified-type column when needed; missing providers get an explicit unspecified row. These prices include time fees and linked charging subscriptions after cashback. Subscription costs follow the selected cash/accrual allocation and are spread across the card’s AC/DC/unspecified types in proportion to priced kWh. Fees never spill over to another card or a direct-operator row with the same name. Cards with fees but no priced energy remain visible with unavailable averages. Unlinked charging subscriptions enter only the overall average; other subscriptions never enter charging averages. Energy and session counts include pending prices, while averages use only sessions with known cost and kWh; missing-FX sessions are excluded. Rows follow session dates and the selected vehicle/year.
 
 Energy completeness shows how many **recorded** sessions have kWh; it cannot establish coverage of absent sessions. Average price/kWh uses only records with both a known price and kWh, including free energy. The Charging panel also splits recorded kWh and weighted session average EUR/kWh after cashback into AC and DC rows, with an unspecified-type row when needed. The overall average divides matched sessions’ total billed cost minus their cashback, plus allocated subscription costs minus subscription cashback, by the matched sessions’ total kWh. AC/DC averages use only matched session costs and cashback, without assigning subscriptions to a charging type. Cashback currently comes from Payback credits (€0.01 per point). With no matched kWh, averages remain unavailable. Credits on sessions with unknown cost or missing energy do not enter these averages. Unknown-price energy counts toward the energy split but not price averages; missing-FX sessions remain excluded. Energy/100 km and km/kWh use total distance and all recorded kWh, and are labeled as charging-based metrics. Partial energy records are flagged.
 

@@ -45,7 +45,8 @@ export const eventSchema = z.discriminatedUnion('type', [expense, income, odomet
   if (e.category !== 'purchase' && e.purchase_date) ctx.addIssue({ code: 'custom', message: 'purchase_date belongs to purchase only' });
   if (e.amount === null && e.category !== 'charging') ctx.addIssue({ code: 'custom', message: 'Only charging can have an unknown price' });
   if (e.time_fee !== undefined && e.amount !== null && e.time_fee > e.amount) ctx.addIssue({ code: 'custom', message: 'Time fee cannot exceed the total charging amount' });
-  if (e.category !== 'charging' && (e.time_fee !== undefined || e.billable_minutes !== undefined || e.energy_kwh !== undefined || e.duration_minutes !== undefined || e.card_provider !== undefined || e.charger_provider !== undefined || e.charging_type !== undefined || e.measurement || e.occurred_on)) ctx.addIssue({ code: 'custom', message: 'Charging session fields belong to charging only' });
+  if (e.card_provider !== undefined && e.category !== 'charging' && e.category !== 'charging_subscriptions') ctx.addIssue({ code: 'custom', message: 'card_provider belongs to charging or charging subscriptions only' });
+  if (e.category !== 'charging' && (e.time_fee !== undefined || e.billable_minutes !== undefined || e.energy_kwh !== undefined || e.duration_minutes !== undefined || e.charger_provider !== undefined || e.charging_type !== undefined || e.measurement || e.occurred_on)) ctx.addIssue({ code: 'custom', message: 'Charging session fields belong to charging only' });
 });
 export const ratesSchema = z.record(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), z.record(currency, z.number().positive())).superRefine((rates, ctx) => {
   for (const month of Object.values(rates)) if (month.EUR !== undefined && month.EUR !== 1) ctx.addIssue({ code: 'custom', message: 'EUR rate must equal 1' });
