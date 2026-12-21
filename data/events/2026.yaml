@@ -287,10 +287,10 @@ events:
     date: 2026-11-25
     type: expense
     category: charging
-    amount: null
+    amount: 1003.72
     currency: CZK
-    energy_kwh: 54
-    duration_minutes: 26
+    energy_kwh: 53.3896
+    duration_minutes: 27
     card_provider: Tesla
     charger_provider: Tesla
     charging_type: DC
