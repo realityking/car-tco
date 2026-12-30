@@ -1,3 +1,4 @@
+import { ratio, type report } from './calculate';
 import { acquisitionCategories } from './categories';
 
 type BreakdownGroup = { label: string; total: number; expandable: boolean; categories: {category:string; amount:number}[] };
@@ -17,4 +18,27 @@ export function groupBreakdown(breakdown: Record<string,number>): BreakdownGroup
     groups.set(group,entry);
   }
   return [...groups.values()].map(group=>({...group,categories:group.categories.sort((a,b)=>b.amount-a.amount || a.category.localeCompare(b.category))})).sort((a,b)=>b.total-a.total || a.label.localeCompare(b.label));
+}
+
+type KilometreReport = Pick<ReturnType<typeof report>,
+  'breakdown'|'distance'|'operating'|'thg'|'payback'|'operatingPayback'|'netVehicle'>;
+
+export function costPerKm(r: KilometreReport, mode: 'useful'|'total') {
+  const km = r.distance[mode];
+  const row = (label:string, amount:number) => ({label,amount,perKm:ratio(amount,km)});
+  const operating: ReturnType<typeof row>[] = [];
+  const ownership: ReturnType<typeof row>[] = [];
+  for (const [category,amount] of Object.entries(r.breakdown).sort((a,b)=>b[1]-a[1])) {
+    const target = category==='purchase' || acquisitionCategories.includes(category) ? ownership : operating;
+    target.push(row(category.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase()),amount));
+  }
+  if (r.thg) operating.push(row('THG income',-r.thg));
+  if (r.operatingPayback) operating.push(row('Operating Payback',-r.operatingPayback));
+  const otherPayback = r.payback-r.operatingPayback;
+  if (otherPayback) ownership.push(row('Purchase & acquisition Payback',-otherPayback));
+  return {
+    km, operating, ownership,
+    operatingTotal:row('Operating cost',r.operating),
+    netTotal:row('Net vehicle cost',r.netVehicle),
+  };
 }

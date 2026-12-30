@@ -103,6 +103,8 @@ Maintain monthly source rates, not converted transaction amounts. Select a consi
 
 The cost breakdown groups accessories, acquisition and registration under **Acquisition & Improvements**, and charging plus charging subscriptions under **Charging & subscriptions**. Select either group’s name to expand it to see its individual categories and amounts. This presentation grouping does not change accounting or charging-session metrics.
 
+The **Cost per km** section divides each expense and credit by **Useful km** (default) or **Total km**. The operating subtotal excludes purchase and acquisition expenses and their credits. The net vehicle total includes them. Both use the selected period, currency and accounting basis. Rates are unavailable for missing or zero distance.
+
 - **Gross recorded expenses** = purchase in period + acquisition fees + gross operating expenses.
 - **Net vehicle expenses** = gross − THG income − Payback credit, before sale.
 - **Personal net expenses** = net vehicle expenses − employer reimbursements, before sale.

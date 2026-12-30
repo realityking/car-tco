@@ -14,3 +14,13 @@
 #dashboard[data-currency="CZK"] .metric strong{font-size:clamp(14px,15cqi,30px)}
 @media(max-width:350px){.metrics{grid-template-columns:1fr}}
 @media(max-width:1050px){.toolbar>label,.toolbar fieldset{flex:1 1 40%;min-width:130px}.toolbar .segmented span{padding-inline:8px}}
+.km-costs{margin-bottom:22px}
+.km-costs .section-heading{flex-wrap:wrap;margin-bottom:12px}
+.km-costs .segmented{white-space:nowrap}
+.km-costs :is(td,th){padding-block:10px;font-variant-numeric:tabular-nums}
+.km-costs :is(td,th):not(:first-child){text-align:right}
+.km-costs th[scope=row]{white-space:normal;color:inherit;font-size:inherit;font-weight:inherit}
+.km-costs .subtotal,.km-costs .net-total{font-weight:600;background:#edf0e5}
+.km-costs .net-total{background:var(--green);color:white}
+.km-costs th:first-child{padding-left:10px}
+@media(max-width:500px){.km-costs{padding-inline:12px}.km-costs :is(td,th){padding-inline:5px}.km-costs thead th{white-space:normal}}
