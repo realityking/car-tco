@@ -599,6 +599,25 @@ describe('charging prices by card or vendor',()=>{
 
 describe('linked charging subscriptions and other plans',()=>{
   const sub = (fields:Partial<Extract<Event,{type:'expense'}>>={}) => expense({category:'charging_subscriptions',card_provider:'Card',amount:30,energy_kwh:undefined,measurement:undefined,...fields});
+  it('splits cards across operators and combines payment methods without redistributing fees',()=>{
+    const {byProvider,byOperator,byCardAndOperator}=report(dataset([
+      expense({card_provider:'Audi',charger_provider:'CEZ',charging_type:'AC',amount:10,energy_kwh:20}),
+      expense({card_provider:'Audi',charger_provider:'Ionity',charging_type:'DC',amount:40,energy_kwh:80}),
+      expense({card_provider:'Audi',charger_provider:'CEZ',charging_type:'AC',amount:null,energy_kwh:50}),
+      expense({card_provider:'Other',charger_provider:'CEZ',charging_type:'DC',amount:5,energy_kwh:10}),
+      expense({charger_provider:'CEZ',charging_type:'AC',amount:2,energy_kwh:10}),
+      sub({card_provider:'Audi',amount:20}), sub({card_provider:'Unused'}),
+    ]),'test').energy;
+    expect(byProvider.find(p=>p.provider==='Audi')?.subscriptionCost).toBe(20);
+    expect(byOperator.map(p=>p.provider)).toEqual(['CEZ','Ionity']);
+    expect(byOperator[0].byType[0]).toMatchObject({sessions:3,kwh:80,averagePrice:16/30});
+    expect(byOperator[0].byType[1].averagePrice).toBe(.5);
+    expect(byCardAndOperator.filter(p=>p.provider==='Audi')).toMatchObject([
+      {operator:'CEZ',subscriptionCost:4},{operator:'Ionity',subscriptionCost:16},
+    ]);
+    expect(byCardAndOperator.find(p=>p.kind==='operator')?.byType[0].averagePrice).toBe(.2);
+    expect(byCardAndOperator.find(p=>p.provider==='Unused')?.subscriptionCost).toBe(30);
+  });
   it('allocates linked fees after cashback by priced energy only and keeps other plans out',()=>{
     const d=validateDataset(dataset([
       expense({card_provider:'Card',charging_type:'AC',amount:10,energy_kwh:20}),
