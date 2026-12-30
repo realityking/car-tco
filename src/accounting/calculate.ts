@@ -99,7 +99,7 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
   const purchasedOn = purchaseEvent?.type === 'expense' ? purchaseEvent.purchase_date ?? purchaseEvent.date : null;
   const breakdown: Record<string,number> = {};
   let grossOperating=0, acquisition=0, thg=0, reimbursements=0, payback=0, operatingPayback=0, unknownPrices=0, chargingSubscriptions=0;
-  const subscriptionByCard = new Map<string,number>();
+  const linkedFees: {card:string; cost:number; coverage?:{start:string; end:string}}[] = [];
   const ledger: {cardProvider?:string; date:string; label:string; note?:string; paybackPoints?:number; paybackEUR?:number; credit?:number; converted:number|null; session?:{time_fee?:number; billable_minutes?:number; date:string; energy_kwh?:number; duration_minutes?:number; card_provider?:string; charger_provider?:string; charging_type?:'AC'|'DC'}; coverage?:{start:string; end:string}; original:number|null; currency:string; eur:number|null; allocated:number|null; fx:FXConversion|null}[] = [];
   for (const e of events) {
     if (e.type !== 'expense' && e.type !== 'income') continue;
@@ -118,7 +118,7 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
     const amount = converted*share;
     if (e.type === 'expense' && e.category === 'charging_subscriptions') {
       chargingSubscriptions += amount-credit;
-      if (e.card_provider) subscriptionByCard.set(e.card_provider,(subscriptionByCard.get(e.card_provider) ?? 0)+amount-credit);
+      if (e.card_provider && share>0) linkedFees.push({card:e.card_provider,cost:amount-credit,coverage:e.coverage});
     }
     if (e.type === 'income') { if (e.category === 'thg') thg+=amount; else if (e.category === 'employer_reimbursement') reimbursements+=amount; }
     else {
@@ -150,17 +150,25 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
     return (fx?.converted ?? 0) - (fx?.credit ?? 0);
   };
   const pricedCost = pricedEnergy.reduce((s,e) => s+sessionCost(e),0);
-  // Allocate before grouping so a shared operator never spreads one card's fees to another.
-  const pricedByCard = new Map<string,number>();
-  for (const {card_provider:card,energy_kwh} of pricedEnergy) {
-    if (card) pricedByCard.set(card,(pricedByCard.get(card) ?? 0)+(energy_kwh ?? 0));
+  // The accounting basis determines the fee amount. Coverage determines which sessions earned it.
+  const sessionFees = new Map<typeof charging[number],number>();
+  const unmatchedFees = new Map<string,number>();
+  for (const {card,cost,coverage} of linkedFees) {
+    const eligible = pricedEnergy.filter(e=>{
+      if (e.card_provider!==card) return false;
+      const date = e.occurred_on ?? e.date;
+      return !coverage || (date>=coverage.start && date<=coverage.end);
+    });
+    const kwh = eligible.reduce((sum,e)=>sum+(e.energy_kwh ?? 0),0);
+    if (!kwh) {
+      unmatchedFees.set(card,(unmatchedFees.get(card) ?? 0)+cost);
+      continue;
+    }
+    for (const e of eligible) {
+      sessionFees.set(e,(sessionFees.get(e) ?? 0)+cost*(e.energy_kwh ?? 0)/kwh);
+    }
   }
-  const feeShare = (e:typeof charging[number]) => {
-    const card = e.card_provider;
-    if (!card || e.amount === null || !e.energy_kwh) return 0;
-    const total = pricedByCard.get(card);
-    return total ? (subscriptionByCard.get(card) ?? 0)*e.energy_kwh/total : 0;
-  };
+  const feeShare = (e:typeof charging[number]) => sessionFees.get(e) ?? 0;
   const summarizeTypes = (charges: typeof charging, includeFees = false) => (['AC','DC','unknown'] as const).map(type => {
     const sessions = charges.filter(e => (e.charging_type ?? 'unknown') === type);
     const measured = sessions.filter(e => e.energy_kwh !== undefined);
@@ -174,12 +182,12 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
   });
   const byType = summarizeTypes(charging);
   function groupPrices(mode:'card'|'operator'|'both') {
-    type Group = {provider:string; kind:'card'|'operator'|'unknown'; operator?:string; cardFee?:number; sessions:typeof charging};
+    type Group = {provider:string; kind:'card'|'operator'|'unknown'; operator?:string; unmatchedFee?:number; sessions:typeof charging};
     const groups = new Map<string,Group>();
-    function groupFor(card?:string, charger?:string) {
+    function groupFor(card?:string, charger?:string, unmatched=false) {
       const kind = card ? 'card' : charger ? 'operator' : 'unknown';
       const provider = card ?? charger ?? 'Unspecified provider';
-      const operator = mode==='both' && card ? charger ?? 'Unspecified provider' : undefined;
+      const operator = mode==='both' && card && !unmatched ? charger ?? 'Unspecified provider' : undefined;
       const key = JSON.stringify([kind,provider,operator]);
       let group = groups.get(key);
       if (!group) {
@@ -193,15 +201,13 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
     }
     // Fees without priced energy have no operator to attribute them to.
     if (mode!=='operator') {
-      for (const [card,fee] of subscriptionByCard) {
-        if (mode==='card' || !pricedByCard.get(card)) groupFor(card).cardFee = fee;
-      }
+      for (const [card,fee] of unmatchedFees) groupFor(card,undefined,true).unmatchedFee = fee;
     }
     return [...groups.values()]
       .sort((a,b)=>a.provider.localeCompare(b.provider) || a.kind.localeCompare(b.kind) || (a.operator ?? '').localeCompare(b.operator ?? ''))
-      .map(({provider,kind,operator,cardFee,sessions})=>{
-        const subscriptionCost = cardFee ?? sessions.reduce((sum,e)=>sum+feeShare(e),0);
-        return {provider,kind,operator,subscriptionCost,byType:summarizeTypes(sessions,true)};
+      .map(({provider,kind,operator,unmatchedFee,sessions})=>{
+        const subscriptionCost = sessions.reduce((sum,e)=>sum+feeShare(e),unmatchedFee ?? 0);
+        return {provider,kind,operator,subscriptionCost,unmatchedFee,byType:summarizeTypes(sessions,true)};
       });
   }
   const byProvider = groupPrices('card');

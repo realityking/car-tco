@@ -668,8 +668,33 @@ describe('linked charging subscriptions and other plans',()=>{
     expect(r.breakdown.subscriptions).toBe(500);
     expect(r.ledger.find(l=>l.label==='charging_subscriptions')?.cardProvider).toBe('Card');
   });
+  it.each(['cash','accrual'] as const)('keeps December PRE fees off November sessions in %s reports',basis=>{
+    const november = [
+      expense({date:'2024-12-07',occurred_on:'2024-11-30',card_provider:'PRE',charger_provider:'CEZ',charging_type:'DC',amount:20,energy_kwh:10}),
+      expense({date:'2024-11-01',card_provider:'PRE',charger_provider:'PRE',charging_type:'AC',amount:10,energy_kwh:20}),
+      sub({date:'2024-12-07',card_provider:'PRE',coverage:{start:'2024-11-01',end:'2024-11-30'}}),
+    ];
+    const december = sub({date:'2025-01-07',card_provider:'PRE',amount:31,coverage:{start:'2024-12-01',end:'2024-12-31'}});
+    const prices = (amount:number|null)=>report(dataset([...november,december,
+      expense({date:'2024-12-01',card_provider:'PRE',charger_provider:'PRE',charging_type:'AC',amount,energy_kwh:10}),
+    ]),'test',null,basis,'2024-12-30').energy;
+    const decemberFee = basis==='cash' ? 31 : 30;
+    const pending = prices(null);
+    const priced = prices(5);
+    for (const energy of [pending,priced]) {
+      const cez=energy.byCardAndOperator.find(p=>p.operator==='CEZ')!;
+      expect(cez.subscriptionCost).toBe(10);
+      expect(cez.byType[1].averagePrice).toBe(3);
+      expect(energy.byOperator.find(p=>p.provider==='CEZ')?.subscriptionCost).toBe(10);
+      expect(energy.byProvider.find(p=>p.provider==='PRE')?.byType[1].averagePrice).toBe(3);
+    }
+    expect(pending.byCardAndOperator.find(p=>p.operator==='PRE')?.subscriptionCost).toBe(20);
+    expect(pending.byCardAndOperator.find(p=>!p.operator)?.unmatchedFee).toBe(decemberFee);
+    expect(priced.byCardAndOperator.find(p=>p.operator==='PRE')?.subscriptionCost).toBe(20+decemberFee);
+    expect(priced.byCardAndOperator).toHaveLength(2);
+  });
   it('uses allocated FX-converted fees, includes unused cards and ignores missing FX',()=>{
-    const d=dataset([expense({card_provider:'Card',charging_type:'AC',amount:10,energy_kwh:20}),sub({amount:1000,currency:'CZK',coverage:{start:'2024-12-31',end:'2025-01-01'}}),sub({card_provider:'Unused'}),sub({card_provider:'Missing FX',currency:'USD'})]);
+    const d=dataset([expense({date:'2024-12-31',card_provider:'Card',charging_type:'AC',amount:10,energy_kwh:20}),sub({amount:1000,currency:'CZK',coverage:{start:'2024-12-31',end:'2025-01-01'}}),sub({card_provider:'Unused'}),sub({card_provider:'Missing FX',currency:'USD'})]);
     const r=report(d,'test',2024,'accrual','2025-01-02');
     expect(r.energy.byProvider.find(p=>p.provider==='Card')?.byType[0].averagePrice).toBe(1.5);
     expect(r.energy.byProvider.find(p=>p.provider==='Unused')).toMatchObject({subscriptionCost:30});

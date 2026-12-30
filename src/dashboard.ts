@@ -26,16 +26,18 @@ function chargingPrices(energy:ReturnType<typeof report>['energy'],money:ReturnT
   const heading = {Card:'Charging card',Provider:'Charging provider',Both:'Card on provider'}[priceMode];
   const description = priceMode==='Provider'
     ? 'Each provider includes all cards and direct payments. Fees without priced energy cannot be assigned to a provider.'
-    : 'Direct payments are listed by provider. Cards without priced energy show their fees separately.';
+    : 'Direct payments are listed by provider. Fees without matching priced sessions are shown separately.';
   return `<div class="table-wrap"><table><thead><tr><th scope="col">${heading}</th><th scope="col">AC</th><th scope="col">DC</th>${showUnknown?'<th scope="col">Unspecified type</th>':''}</tr></thead>
     <tbody>${rows.map(row=>{
+      const matchedFee = row.subscriptionCost-(row.unmatchedFee ?? 0);
       const note = priceMode==='Provider' || row.kind==='unknown' ? '' : row.kind==='card' ? 'Card / app' : 'Direct payment';
       return `<tr><th scope="row">${escape(row.provider)}${row.operator?' on '+escape(row.operator):''}
         ${note?`<span class="transaction-note">${note}</span>`:''}
-        ${row.subscriptionCost?`<span class="transaction-note">Subscription after cashback · ${money(row.subscriptionCost,2)}</span>`:''}</th>
+        ${matchedFee?`<span class="transaction-note">Subscription after cashback · ${money(matchedFee,2)}</span>`:''}
+        ${row.unmatchedFee?`<span class="transaction-note">No matching priced sessions · ${money(row.unmatchedFee,2)}</span>`:''}</th>
         ${row.byType.filter(g=>g.type!=='unknown' || showUnknown).map(group=>`<td>${money(group.averagePrice,3)}${group.sessions?`<span class="transaction-note">${number(group.kwh,2)} kWh · ${group.sessions} session${group.sessions===1?'':'s'}</span>`:''}</td>`).join('')}</tr>`;
     }).join('')}</tbody></table></div>
-    <p class="muted">${description} Weighted prices include time fees and cashback. Linked subscriptions follow the selected accounting basis and are spread across each card’s priced kWh. Unlinked charging subscriptions enter only the overall average. Sessions follow their charging date. Counts and energy include pending prices. Averages require known cost and kWh. Missing-FX sessions are excluded. — means no priced energy is available.</p>`;
+    <p class="muted">${description} Weighted prices include time fees and cashback. Each subscription follows the selected accounting basis and is split by priced kWh on that card within its coverage dates. Without coverage dates, all priced sessions on the card in this view qualify. Unlinked charging subscriptions enter only the overall average. Sessions follow their charging date. Counts and energy include pending prices. Averages require known cost and kWh. Missing-FX sessions are excluded. — means no priced energy is available.</p>`;
 }
 
 function render() {
