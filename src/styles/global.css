@@ -9,3 +9,8 @@
 
 .provider-prices{margin-bottom:22px}.provider-prices td,.provider-prices th:not(:first-child){text-align:right}.provider-prices .section-heading{flex-wrap:wrap}
 .provider-prices .segmented{width:min(100%,340px);margin-bottom:16px}.provider-prices .segmented span{padding-inline:8px}
+.toolbar{flex-wrap:wrap}.toolbar>label{min-width:145px}.currency-picker{min-width:150px}
+#dashboard[data-currency="CZK"] .metric{container-type:inline-size;min-width:0}
+#dashboard[data-currency="CZK"] .metric strong{font-size:clamp(14px,15cqi,30px)}
+@media(max-width:350px){.metrics{grid-template-columns:1fr}}
+@media(max-width:1050px){.toolbar>label,.toolbar fieldset{flex:1 1 40%;min-width:130px}.toolbar .segmented span{padding-inline:8px}}

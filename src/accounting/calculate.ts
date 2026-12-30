@@ -10,13 +10,17 @@ export type FXConversion = {
   requestedMonth: string;
   rateMonth: string | null;
 };
-export function convertToEUR(amount: number, currency: string, paymentDate: string, rates: Rates): FXConversion {
+export type ReportCurrency = 'EUR' | 'CZK';
+function monthlyRate(currency:string, paymentDate:string, rates:Rates): Omit<FXConversion,'eur'> & {rate:number|null} {
   const requestedMonth = paymentDate.slice(0,7);
-  if (currency === 'EUR' || amount === 0) return {eur:amount,status:'exact',requestedMonth,rateMonth:null};
+  if (currency === 'EUR') return {rate:1,status:'exact',requestedMonth,rateMonth:null};
   const rateMonth = Object.keys(rates).filter(month => month <= requestedMonth && rates[month]?.[currency] > 0).sort().at(-1) ?? null;
-  if (!rateMonth) return {eur:null,status:'missing',requestedMonth,rateMonth:null};
-  // Rates are foreign currency units per one EUR. Never use a future month.
-  return {eur:amount/rates[rateMonth][currency],status:rateMonth === requestedMonth ? 'exact' : 'fallback',requestedMonth,rateMonth};
+  if (!rateMonth) return {rate:null,status:'missing',requestedMonth,rateMonth:null};
+  return {rate:rates[rateMonth][currency],status:rateMonth === requestedMonth ? 'exact' : 'fallback',requestedMonth,rateMonth};
+}
+export function convertToEUR(amount: number, currency: string, paymentDate: string, rates: Rates): FXConversion {
+  const {rate,...fx} = monthlyRate(amount===0 ? 'EUR' : currency,paymentDate,rates);
+  return {...fx,eur:rate===null ? null : amount/rate};
 }
 export function toEUR(amount: number, currency: string, paymentDate: string, rates: Rates): number | null {
   return convertToEUR(amount,currency,paymentDate,rates).eur;
@@ -55,7 +59,7 @@ export function mileage(v: Vehicle, events: Event[], year: number | null) {
   const useful = total === null || excluded > total ? null : total - excluded;
   return {total, excluded, useful, start, end: end ?? null, invalid: total !== null && excluded > total};
 }
-export function report(data: Dataset, vehicleId: string, year: number | null = null, basis: Basis = 'accrual', asOf = localToday()) {
+export function report(data: Dataset, vehicleId: string, year: number | null = null, basis: Basis = 'accrual', asOf = localToday(), currency:ReportCurrency = 'EUR') {
   const v = data.vehicles.find(v => v.id === vehicleId);
   if (!v) throw new Error('Unknown vehicle');
   const events = data.events.filter(e => e.vehicle === vehicleId);
@@ -67,40 +71,51 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
     ? annualShare(purchaseEvent,year,'cash',asOf)
     : ownershipEnd < v.handover ? 0
     : annualShare({date:purchaseEvent.date,coverage:{start:v.handover,end:ownershipEnd}},year,'accrual',asOf);
-  const conversions = new Map<Event, FXConversion>();
+  const conversions = new Map<Event, FXConversion & {converted:number|null; credit:number}>();
   const fxIssues: FXIssue[] = [];
   for (const e of events) {
-    if ((e.type !== 'expense' && e.type !== 'income') || e.amount === null) continue;
-    const fx = convertToEUR(e.amount,e.currency,e.date,data.rates);
-    conversions.set(e,fx);
+    if (e.type !== 'expense' && e.type !== 'income') continue;
+    const creditEUR = e.type==='expense' ? (e.payback_points ?? 0)/100 : 0;
+    const native = e.currency===currency;
+    if (e.amount===null && !creditEUR) continue;
+    const source = convertToEUR(e.amount ?? 0,e.currency,e.date,data.rates);
+    if (e.amount===null) source.eur = null;
+    // Native payments need no exchange rate unless a EUR credit must be converted.
+    const needsTarget = (!native && e.amount!==null && e.amount!==0) || creditEUR>0;
+    const target = monthlyRate(needsTarget ? currency : 'EUR',e.date,data.rates);
+    const converted = target.rate===null ? null : native ? e.amount : source.eur===null ? null : source.eur*target.rate;
+    const targetFX = {eur:source.eur,status:target.status,rateMonth:target.rateMonth,requestedMonth:target.requestedMonth};
+    const fx = native || target.status==='missing' || source.status==='exact' && target.status==='fallback' ? targetFX : source;
+    conversions.set(e,{...fx,converted,credit:creditEUR*(target.rate ?? 0)});
     const energyInPeriod = e.type === 'expense' && e.category === 'charging' && (year === null || (e.occurred_on ?? e.date).startsWith(`${year}-`));
-    if (fx.status !== 'exact' && (inReportingPeriod(e,year,basis) || energyInPeriod || e.category === 'purchase')) {
-      fxIssues.push({...fx,date:e.date,category:e.category,currency:e.currency});
+    if (inReportingPeriod(e,year,basis) || energyInPeriod || e.category === 'purchase') {
+      if (!native && source.status!=='exact') fxIssues.push({...source,date:e.date,category:e.category,currency:e.currency});
+      if (target.status!=='exact') fxIssues.push({...targetFX,date:e.date,category:e.category,currency});
     }
   }
 
-  const purchase = purchaseEvent ? conversions.get(purchaseEvent)?.eur ?? null : null;
+  const purchase = purchaseEvent ? conversions.get(purchaseEvent)?.converted ?? null : null;
   const purchaseInPeriod = purchaseShare ? purchase === null ? null : purchase*purchaseShare : 0;
   const purchasedOn = purchaseEvent?.type === 'expense' ? purchaseEvent.purchase_date ?? purchaseEvent.date : null;
   const breakdown: Record<string,number> = {};
   let grossOperating=0, acquisition=0, thg=0, reimbursements=0, payback=0, operatingPayback=0, unknownPrices=0, chargingSubscriptions=0;
   const subscriptionByCard = new Map<string,number>();
-  const ledger: {cardProvider?:string; date:string; label:string; note?:string; paybackPoints?:number; paybackEUR?:number; session?:{time_fee?:number; billable_minutes?:number; date:string; energy_kwh?:number; duration_minutes?:number; card_provider?:string; charger_provider?:string; charging_type?:'AC'|'DC'}; coverage?:{start:string; end:string}; original:number|null; currency:string; eur:number|null; allocated:number|null; fx:FXConversion|null}[] = [];
+  const ledger: {cardProvider?:string; date:string; label:string; note?:string; paybackPoints?:number; paybackEUR?:number; credit?:number; converted:number|null; session?:{time_fee?:number; billable_minutes?:number; date:string; energy_kwh?:number; duration_minutes?:number; card_provider?:string; charger_provider?:string; charging_type?:'AC'|'DC'}; coverage?:{start:string; end:string}; original:number|null; currency:string; eur:number|null; allocated:number|null; fx:FXConversion|null}[] = [];
   for (const e of events) {
     if (e.type !== 'expense' && e.type !== 'income') continue;
     if (e === purchaseEvent ? !purchaseShare : !inReportingPeriod(e,year,basis)) continue;
     const share = e === purchaseEvent ? purchaseShare : annualShare(e,year,basis,asOf);
     const fx = conversions.get(e) ?? null;
-    const eur = fx?.eur ?? null;
+    const converted = fx?.converted ?? null;
     const points = e.type === 'expense' ? e.payback_points : undefined;
-    const credit = (points ?? 0)/100*share;
+    const credit = (fx?.credit ?? 0)*share;
     if (fx?.status !== 'missing') {
       payback += credit;
       if (e.type === 'expense' && e.category !== 'purchase' && !acquisitionCategories.includes(e.category)) operatingPayback += credit;
     }
-    ledger.push({cardProvider:e.type === 'expense' && e.category === 'charging_subscriptions' ? e.card_provider : undefined,paybackPoints:points,paybackEUR:fx?.status === 'missing' ? undefined : credit,date:e.date,label:e.category,note:e.note,coverage:e.coverage,original:e.amount,currency:e.currency,eur,fx,session:e.type === 'expense' && e.category === 'charging' ? {time_fee:e.time_fee,billable_minutes:e.billable_minutes,date:e.occurred_on ?? e.date,energy_kwh:e.energy_kwh,duration_minutes:e.duration_minutes,card_provider:e.card_provider,charger_provider:e.charger_provider,charging_type:e.charging_type} : undefined,allocated:eur === null ? null : eur*share});
-    if (eur === null) { if (e.amount === null) unknownPrices++; continue; }
-    const amount = eur*share;
+    ledger.push({cardProvider:e.type === 'expense' && e.category === 'charging_subscriptions' ? e.card_provider : undefined,paybackPoints:points,paybackEUR:fx?.status === 'missing' ? undefined : (points ?? 0)/100*share,credit:fx?.status==='missing' ? undefined : credit,date:e.date,label:e.category,note:e.note,coverage:e.coverage,original:e.amount,currency:e.currency,eur:fx?.eur ?? null,converted,fx,session:e.type === 'expense' && e.category === 'charging' ? {time_fee:e.time_fee,billable_minutes:e.billable_minutes,date:e.occurred_on ?? e.date,energy_kwh:e.energy_kwh,duration_minutes:e.duration_minutes,card_provider:e.card_provider,charger_provider:e.charger_provider,charging_type:e.charging_type} : undefined,allocated:converted === null ? null : converted*share});
+    if (converted === null) { if (e.amount === null) unknownPrices++; continue; }
+    const amount = converted*share;
     if (e.type === 'expense' && e.category === 'charging_subscriptions') {
       chargingSubscriptions += amount-credit;
       if (e.card_provider) subscriptionByCard.set(e.card_provider,(subscriptionByCard.get(e.card_provider) ?? 0)+amount-credit);
@@ -114,7 +129,7 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
     }
   }
   const saleDate = saleEvent?.date ?? null;
-  const sale = saleEvent ? conversions.get(saleEvent)?.eur ?? null : null;
+  const sale = saleEvent ? conversions.get(saleEvent)?.converted ?? null : null;
   const missingFX = fxIssues.filter(issue => issue.status === 'missing').length;
   const saleInPeriod = saleDate && (year === null || saleDate.startsWith(`${year}-`)) ? sale : 0;
   const distance = mileage(v,events,year);
@@ -130,7 +145,11 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
   const energy = withEnergy.reduce((s,e) => s+(e.energy_kwh??0),0);
   const pricedEnergy = withEnergy.filter(e => e.amount !== null);
   const pricedKwh = pricedEnergy.reduce((s,e) => s+(e.energy_kwh??0),0);
-  const pricedCost = pricedEnergy.reduce((s,e) => s+(conversions.get(e)?.eur ?? 0)-(e.payback_points ?? 0)/100,0);
+  const sessionCost = (e:typeof charging[number]) => {
+    const fx = conversions.get(e);
+    return (fx?.converted ?? 0) - (fx?.credit ?? 0);
+  };
+  const pricedCost = pricedEnergy.reduce((s,e) => s+sessionCost(e),0);
   // Allocate before grouping so a shared operator never spreads one card's fees to another.
   const pricedByCard = new Map<string,number>();
   for (const {card_provider:card,energy_kwh} of pricedEnergy) {
@@ -150,7 +169,7 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
     return {
       type, sessions:sessions.length,
       kwh:measured.reduce((sum,e)=>sum+(e.energy_kwh ?? 0),0),
-      averagePrice:ratio(priced.reduce((sum,e)=>sum+(conversions.get(e)?.eur ?? 0)-(e.payback_points ?? 0)/100,subscriptionShare),priced.reduce((sum,e)=>sum+(e.energy_kwh ?? 0),0)),
+      averagePrice:ratio(priced.reduce((sum,e)=>sum+sessionCost(e),subscriptionShare),priced.reduce((sum,e)=>sum+(e.energy_kwh ?? 0),0)),
     };
   });
   const byType = summarizeTypes(charging);
@@ -193,13 +212,13 @@ export function report(data: Dataset, vehicleId: string, year: number | null = n
   const opening = v.battery?.usable_capacity_kwh != null && v.initial_state.soc_percent !== null ? v.battery.usable_capacity_kwh*v.initial_state.soc_percent/100 : null;
   const closing = v.battery?.usable_capacity_kwh != null && v.closing_state?.soc_percent != null ? v.battery.usable_capacity_kwh*v.closing_state.soc_percent/100 : null;
   const adjusted = year === null && saleEvent && opening !== null && closing !== null && !missingEnergy && !excludedCharging && energy+opening-closing >= 0 ? energy+opening-closing : null;
-  return {v,year,basis,asOf,fxIssues,missingFX,hasPurchase:!!purchaseEvent,hasSale:!!saleEvent,soldOn,operating,grossOperating,operatingPayback,acquisition,purchasedOn,purchase,purchaseInPeriod,sale,saleInPeriod,gross,netVehicle,netPersonal,thg,reimbursements,payback,realized,realizedPersonal: realized === null ? null : realized-reimbursements,unknownPrices,breakdown,ledger:ledger.sort((a,b)=>b.date.localeCompare(a.date)),distance,
+  return {v,year,basis,asOf,currency,fxIssues,missingFX,hasPurchase:!!purchaseEvent,hasSale:!!saleEvent,soldOn,operating,grossOperating,operatingPayback,acquisition,purchasedOn,purchase,purchaseInPeriod,sale,saleInPeriod,gross,netVehicle,netPersonal,thg,reimbursements,payback,realized,realizedPersonal: realized === null ? null : realized-reimbursements,unknownPrices,breakdown,ledger:ledger.sort((a,b)=>b.date.localeCompare(a.date)),distance,
     operatingPerTotal:ratio(operating,distance.total),operatingPerUseful:ratio(operating,distance.useful),netOperatingPerUseful:ratio(operating-reimbursements,distance.useful),
     energy:{byProvider,byOperator,byCardAndOperator,byType,excludedCharging,kwh:energy,sessions:charging.length,missingEnergy,missingPrices:charging.filter(e=>e.amount===null).length,measurements,averagePrice:ratio(pricedCost+chargingSubscriptions,pricedKwh),per100:ratio(energy*100,distance.total),kmPerKwh:distance.total === null ? null : ratio(distance.total,energy),opening,closing,adjusted,adjustedPer100:adjusted===null?null:ratio(adjusted*100,distance.total)}};
 }
-export function preliminaryTCO(data: Dataset, vehicle: string, resale: number, basis: Basis = 'accrual', asOf = localToday()) {
+export function preliminaryTCO(data: Dataset, vehicle: string, resale: number, basis: Basis = 'accrual', asOf = localToday(), currency:ReportCurrency = 'EUR') {
   if (!Number.isFinite(resale) || resale < 0) throw new Error('Resale value must be nonnegative');
-  const r = report(data,vehicle,null,basis,asOf);
+  const r = report(data,vehicle,null,basis,asOf,currency);
   return r.purchase === null || r.hasSale || r.unknownPrices || r.missingFX ? null : r.netVehicle-resale;
 }
 export function availableYears(data: Dataset, asOf = localToday()): number[] {

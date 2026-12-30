@@ -13,6 +13,38 @@ describe('FX',()=>{
   it('converts foreign units per EUR and permits EUR without a rate',()=>{expect(toEUR(250,'CZK','2024-06-01',{'2024-06':{CZK:25}})).toBe(10);expect(toEUR(17,'EUR','2024-01-01',{})).toBe(17)});
   it('uses an earlier month when needed and supports free charging without FX',()=>{expect(toEUR(100,'CZK','2024-07-01',{'2024-06':{CZK:25}})).toBe(4);expect(toEUR(0,'CZK','2024-07-01',{})).toBe(0)});
 });
+describe('CZK reporting',()=>{
+  it('uses each payment month for purchase, income, credits, and charging prices',()=>{
+    const d=dataset([
+      expense({amount:10,energy_kwh:20,payback_points:100,card_provider:'Audi',charger_provider:'CEZ',charging_type:'AC'}),
+      expense({amount:100,currency:'CZK',energy_kwh:10}),
+      expense({amount:4,currency:'USD',energy_kwh:10}),
+      {...sale,date:'2024-07-01'},
+    ]);
+    d.rates={'2024-01':{CZK:24},'2024-06':{CZK:25,USD:2}};
+    const r=report(d,'test',null,'cash','2024-08-01','CZK');
+    expect(r.purchase).toBe(720000);
+    expect(r.sale).toBe(500000);
+    expect(r.realized).toBe(220375);
+    expect(r.energy.averagePrice).toBeCloseTo(375/40);
+    expect(r.energy.byOperator.find(p=>p.provider==='CEZ')?.byType[0].averagePrice).toBe(225/20);
+    expect(r.ledger.find(l=>l.paybackPoints)).toMatchObject({original:10,currency:'EUR',converted:250,credit:25});
+    expect(r.fxIssues).toMatchObject([{currency:'CZK',rateMonth:'2024-06',requestedMonth:'2024-07'}]);
+  });
+  it('keeps native payments and free sessions without rates and flags unavailable conversions',()=>{
+    const d=dataset([expense({currency:'CZK'}),expense({amount:0}),expense({amount:10})],vehicle,false);
+    d.rates={};
+    const r=report(d,'test',null,'cash','2024-07-01','CZK');
+    expect(r.operating).toBe(100);
+    expect(r.energy.sessions).toBe(2);
+    expect(r.fxIssues).toMatchObject([{currency:'CZK',status:'missing'}]);
+  });
+  it('takes resale assumptions in the selected currency',()=>{
+    const d=dataset();
+    d.rates={'2024-01':{CZK:24}};
+    expect(preliminaryTCO(d,'test',500000,'cash','2024-07-01','CZK')).toBe(220000);
+  });
+});
 describe('annual allocation',()=>{
   const e={date:'2023-12-01',coverage:{start:'2023-07-01',end:'2024-06-30'}};
   it('uses inclusive coverage days, including leap day',()=>{expect(annualShare(e,2023,'accrual')).toBe(184/366);expect(annualShare(e,2024,'accrual')).toBe(182/366);expect(annualShare(e,2023,'accrual')+annualShare(e,2024,'accrual')).toBe(1)});
