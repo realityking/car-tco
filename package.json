@@ -11,7 +11,7 @@
     "preview": "astro preview --host 127.0.0.1"
   },
   "dependencies": {
-    "astro": "^7.4.12",
+    "astro": "^7.5.5",
     "yaml": "^2.8.1",
     "zod": "^4.6.7"
   },
