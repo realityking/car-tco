@@ -281,7 +281,7 @@ events:
     energy_kwh: 60
     duration_minutes: 376
     charging_type: AC
-    note: "Kate's parents' house"
+    charger_provider: Kate's parents
 
   - vehicle: q6
     date: 2026-11-25
@@ -604,3 +604,71 @@ events:
     date: 2026-12-20
     type: odometer
     odometer_km: 19399
+
+  - vehicle: q6
+    date: 2026-12-21
+    type: expense
+    category: charging
+    amount: 0
+    currency: CZK
+    energy_kwh: 54
+    duration_minutes: 324
+    charging_type: AC
+    charger_provider: Kate's parents
+
+  - vehicle: q6
+    date: 2026-12-29
+    type: expense
+    category: charging
+    amount: 0
+    currency: CZK
+    energy_kwh: 50
+    duration_minutes: 308
+    charging_type: AC
+    charger_provider: Kate's parents
+
+  - vehicle: q6
+    date: 2026-12-29
+    type: expense
+    category: charging
+    amount: 348.88
+    currency: CZK
+    energy_kwh: 21.805
+    duration_minutes: 9
+    card_provider: Audi
+    charger_provider: CEZ
+    charging_type: DC
+
+  - vehicle: q6
+    date: 2026-12-29
+    type: expense
+    category: charging
+    amount: 513.98
+    currency: CZK
+    energy_kwh: 41.118
+    duration_minutes: 15
+    card_provider: Audi
+    charger_provider: Ionity
+    charging_type: DC
+
+  - vehicle: q6
+    date: 2026-12-29
+    type: odometer
+    odometer_km: 19961
+
+  - vehicle: q6
+    date: 2026-12-30
+    type: expense
+    category: charging
+    amount: null
+    currency: CZK
+    energy_kwh: 21.20
+    duration_minutes: 115
+    card_provider: PRE
+    charger_provider: PRE
+    charging_type: AC
+
+  - vehicle: q6
+    date: 2026-12-30
+    type: odometer
+    odometer_km: 19999
