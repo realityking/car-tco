@@ -51,7 +51,7 @@ describe('annual allocation',()=>{
   it('cash follows payment date and lifetime never duplicates',()=>{expect(annualShare(e,2023,'cash')).toBe(1);expect(annualShare(e,2024,'cash')).toBe(0);expect(annualShare(e,null,'accrual')).toBe(1)});
   it('supports a one-day coverage period',()=>expect(annualShare({date:'2023-12-01',coverage:{start:'2024-02-29',end:'2024-02-29'}},2024,'accrual')).toBe(1));
   it('converts before allocating and retains payment-month FX',()=>{const r=report(dataset([expense({amount:250,currency:'CZK',coverage:{start:'2024-12-31',end:'2025-01-01'}})]),'test',2025);expect(r.operating).toBe(5)});
-  it('finds every coverage year and purchase payment year',()=>expect(availableYears(dataset([expense({coverage:{start:'2024-01-01',end:'2026-12-31'}})]))).toEqual([2026,2025,2024]));
+  it('finds every coverage year and purchase payment year',()=>expect(availableYears(dataset([expense({coverage:{start:'2024-01-01',end:'2026-12-31'}})]),'2025-01-01')).toEqual([2026,2025,2024]));
 });
 describe('financial separation and TCO',()=>{
   const events:Event[]=[expense(),expense({category:'registration',amount:50,energy_kwh:undefined,measurement:undefined}),{vehicle:'test',type:'income',category:'thg',date:'2024-06-01',amount:30,currency:'EUR'},{vehicle:'test',type:'income',category:'employer_reimbursement',date:'2024-06-01',amount:20,currency:'EUR'}];
@@ -65,6 +65,27 @@ describe('financial separation and TCO',()=>{
 describe('mileage',()=>{
   const events:Event[]=[{vehicle:'test',type:'odometer',date:'2025-01-01',odometer_km:11000},{vehicle:'test',type:'non_useful_mileage',date:'2024-01-01',reason:'collection',km:100}];
   it('subtracts non-useful mileage without assigning trips',()=>{const d=mileage(vehicle,events,2024);expect(d.total).toBe(10000);expect(d.useful).toBe(9900)});
+  it('counts January 1 driving in the new year when December 31 was recorded',()=>{
+    const readings:Event[]=[
+      {vehicle:'test',type:'odometer',date:'2024-12-31',odometer_km:19999},
+      {vehicle:'test',type:'odometer',date:'2025-01-01',odometer_km:20010},
+    ];
+    const previous=mileage(vehicle,readings,2024);
+    const current=mileage(vehicle,readings,2025);
+    expect(previous).toMatchObject({total:18999,end:'2024-12-31'});
+    expect(current).toMatchObject({total:11,useful:11,start:'2024-12-31',end:'2025-01-01'});
+    expect(previous.total!+current.total!).toBe(mileage(vehicle,readings,null).total);
+    expect(mileage(vehicle,readings.slice(0,1),2025).total).toBeNull();
+  });
+  it('uses the year-end reading for later trips and excludes only this year’s non-useful km',()=>{
+    const readings:Event[]=[
+      {vehicle:'test',type:'odometer',date:'2024-12-31',odometer_km:2000},
+      {vehicle:'test',type:'non_useful_mileage',date:'2024-12-31',reason:'service',km:10},
+      {vehicle:'test',type:'non_useful_mileage',date:'2025-01-01',reason:'service',km:3},
+      {vehicle:'test',type:'odometer',date:'2025-01-03',odometer_km:2050},
+    ];
+    expect(mileage(vehicle,readings,2025)).toMatchObject({total:50,excluded:3,useful:47});
+  });
   it('requires exact annual opening readings',()=>expect(mileage(vehicle,[{vehicle:'test',type:'odometer',date:'2026-01-01',odometer_km:21000}],2025).total).toBeNull());
   it('zero distance cannot cause Infinity',()=>{const r=report(dataset(),'test');expect(r.operatingPerUseful).toBeNull();expect(r.energy.per100).toBeNull()});
   it('invalid excluded mileage is flagged',()=>expect(mileage(vehicle,[{vehicle:'test',type:'non_useful_mileage',date:'2024-01-01',reason:'service',km:2}],null).invalid).toBe(true));

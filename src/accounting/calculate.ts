@@ -51,9 +51,26 @@ export function mileage(v: Vehicle, events: Event[], year: number | null) {
   if (soldOn && v.closing_state?.odometer_km != null) points.push({date:soldOn, km:v.closing_state.odometer_km});
   points.sort((a,b) => a.date.localeCompare(b.date));
   const latest = points.at(-1);
-  const start = year === null ? v.handover : (v.handover && v.handover > `${year}-01-01` ? v.handover : `${year}-01-01`);
-  const end = year === null ? (soldOn ?? latest?.date) : [soldOn, latest?.date, `${year+1}-01-01`].filter((d):d is string => !!d).sort()[0];
-  const first = points.find(p => p.date === start), last = [...points].reverse().find(p => p.date === end);
+  // A recorded year-end reading closes one year and opens the next.
+  // Keep the January 1 convention for datasets without a December 31 reading.
+  function boundary(y:number) {
+    const december = `${y-1}-12-31`;
+    return events.some(e=>e.vehicle===v.id && e.type==='odometer' && e.date===december)
+      ? december : `${y}-01-01`;
+  }
+  let start = v.handover;
+  let end = soldOn ?? latest?.date;
+  if (year!==null) {
+    const opening = boundary(year);
+    if (!start || start<opening) start = opening;
+    const closing = boundary(year+1);
+    end = [soldOn,latest?.date,closing].filter((d):d is string=>!!d).sort()[0];
+    if (end < `${year}-01-01`) end = undefined;
+  }
+  // On handover day the initial reading precedes any recorded driving.
+  const first = year!==null && start===`${year-1}-12-31`
+    ? points.findLast(p=>p.date===start) : points.find(p=>p.date===start);
+  const last = points.findLast(p=>p.date===end);
   const total = first && last && end && start && end >= start ? last.km - first.km : null;
   const excluded = events.filter(e => e.vehicle === v.id && e.type === 'non_useful_mileage' && start && end && e.date >= start && e.date <= end && (year === null || e.date.startsWith(`${year}-`))).reduce((s,e) => s + (e.type === 'non_useful_mileage' ? e.km : 0),0);
   const useful = total === null || excluded > total ? null : total - excluded;
