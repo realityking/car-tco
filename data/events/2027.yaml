@@ -1,0 +1,36 @@
+# Financial date = payment date. Keep each event in its date's annual file.
+events:
+  - vehicle: q6
+    date: 2027-01-01
+    type: expense
+    category: charging
+    amount: null
+    currency: CZK
+    energy_kwh: 29.30
+    duration_minutes: 159
+    card_provider: PRE
+    charger_provider: PRE
+    charging_type: AC
+
+  - vehicle: q6
+    date: 2027-01-01
+    type: expense
+    category: parking
+    amount: 32
+    currency: CZK
+
+  - vehicle: q6
+    date: 2027-01-01
+    type: odometer
+    odometer_km: 20010
+  
+  - vehicle: q6
+    date: 2027-01-07
+    type: expense
+    category: charging_subscriptions
+    card_provider: PRE
+    amount: 300
+    currency: CZK
+    coverage:
+      start: 2026-12-01
+      end: 2026-12-31

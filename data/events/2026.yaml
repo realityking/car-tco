@@ -352,6 +352,13 @@ events:
   - vehicle: q6
     date: 2026-12-03
     type: expense
+    category: parking
+    amount: 1.3
+    currency: EUR
+
+  - vehicle: q6
+    date: 2026-12-03
+    type: expense
     category: charging
     amount: null
     currency: CZK
@@ -399,6 +406,20 @@ events:
     currency: EUR
     note: Windshield replacement. Insurance paid 1597,27€.
 
+  - vehicle: q6
+    date: 2026-12-05
+    type: expense
+    category: parking
+    amount: 2.55
+    currency: EUR
+
+  - vehicle: q6
+    date: 2026-12-05
+    type: expense
+    category: parking
+    amount: 1.55
+    currency: EUR
+  
   - vehicle: q6
     date: 2026-12-05
     type: expense
@@ -670,5 +691,10 @@ events:
 
   - vehicle: q6
     date: 2026-12-30
+    type: odometer
+    odometer_km: 19999
+
+  - vehicle: q6
+    date: 2026-12-31
     type: odometer
     odometer_km: 19999
